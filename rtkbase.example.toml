@@ -1,0 +1,33 @@
+# Copier en rtkbase.toml et adapter. rtkbase.toml contient le mot de passe : ne pas le versionner.
+
+[receiver]
+port = "/dev/ttyACM0"        # port USB du UM980
+baud = 115200
+rtcm_port = "COM2"           # port du UM980 qui émet le RTCM (à confirmer selon le câblage)
+save_config = true           # SAVECONFIG après configuration
+command_timeout_ms = 3000
+
+[base]
+# Auto-relevé (survey-in) : la base calcule sa position puis émet.
+mode = "survey-in"
+seconds = 600
+horizontal_accuracy_m = 2.0
+vertical_accuracy_m = 2.5
+
+# Position fixe connue à la place du survey-in :
+# mode = "fixed"
+# latitude = 48.8566
+# longitude = 2.3522
+# height_m = 35.0
+
+[rtcm]
+messages = [1005, 1033, 1077, 1087, 1097, 1127]   # 1005, 1033, MSM7 GPS/GLONASS/Galileo/BeiDou
+period_s = 1
+
+[ntrip]
+host = "192.168.1.4"         # RTKcast
+port = 2102
+mountpoint = "BASE"
+password = "change-me"       # mot de passe de la source (base)
+username = ""                # utilisé seulement en v2
+protocol = "v1"              # "v1" = SOURCE, "v2" = POST

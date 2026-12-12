@@ -1,0 +1,300 @@
+//! Configuration TOML de RTKbase-rs.
+
+use std::path::Path;
+
+use anyhow::{bail, Context, Result};
+use serde::Deserialize;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub receiver: ReceiverConfig,
+    pub base: BaseMode,
+    #[serde(default)]
+    pub rtcm: RtcmConfig,
+    pub ntrip: NtripConfig,
+}
+
+/// Port série du récepteur UM980.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReceiverConfig {
+    /// Port série, typiquement `/dev/ttyACM0`.
+    pub port: String,
+    #[serde(default = "default_baud")]
+    pub baud: u32,
+    /// Port du UM980 sur lequel le RTCM est émis (ex. `COM2`).
+    #[serde(default = "default_rtcm_port")]
+    pub rtcm_port: String,
+    /// Émettre `SAVECONFIG` après la configuration pour qu'elle survive à un redémarrage.
+    #[serde(default = "default_true")]
+    pub save_config: bool,
+    /// Délai d'attente d'un acquittement pour chaque commande.
+    #[serde(default = "default_ack_timeout_ms")]
+    pub command_timeout_ms: u64,
+}
+
+/// Mode de station de base : levé (survey-in) ou position fixe.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(tag = "mode", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum BaseMode {
+    /// Auto-relevé : la base calcule sa position pendant `seconds`, puis émet.
+    SurveyIn {
+        seconds: u32,
+        horizontal_accuracy_m: f64,
+        vertical_accuracy_m: f64,
+    },
+    /// Position connue, saisie à la main.
+    Fixed {
+        latitude: f64,
+        longitude: f64,
+        height_m: f64,
+    },
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct RtcmConfig {
+    /// Messages RTCM à activer sur le récepteur.
+    #[serde(default = "default_messages")]
+    pub messages: Vec<u16>,
+    /// Période d'émission de chaque message, en secondes.
+    #[serde(default = "default_period")]
+    pub period_s: f64,
+}
+
+impl Default for RtcmConfig {
+    fn default() -> Self {
+        Self {
+            messages: default_messages(),
+            period_s: default_period(),
+        }
+    }
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NtripConfig {
+    /// Adresse du caster (ex. RTKcast 192.168.1.4).
+    pub host: String,
+    #[serde(default = "default_ntrip_port")]
+    pub port: u16,
+    /// Point de montage sur lequel la base publie (sans `/` initial obligatoire).
+    pub mountpoint: String,
+    /// Mot de passe de la base (SOURCE en v1, Basic en v2).
+    pub password: String,
+    /// Identifiant pour l'en-tête Basic de NTRIP v2 (ignoré en v1).
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub protocol: NtripVersion,
+}
+
+// Le mot de passe n'apparaît jamais dans les traces.
+impl std::fmt::Debug for NtripConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NtripConfig")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("mountpoint", &self.mountpoint)
+            .field("password", &"<masqué>")
+            .field("username", &self.username)
+            .field("protocol", &self.protocol)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+pub enum NtripVersion {
+    /// NTRIP v1 : `SOURCE motdepasse /MOUNT`.
+    #[default]
+    #[serde(rename = "v1")]
+    V1,
+    /// NTRIP v2 : `POST /MOUNT` avec en-tête Basic et corps en `chunked`.
+    #[serde(rename = "v2")]
+    V2,
+}
+
+impl Config {
+    pub fn load(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref();
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("lecture de {}", path.display()))?;
+        Self::parse(&text)
+    }
+
+    pub fn parse(text: &str) -> Result<Self> {
+        let cfg: Config = toml::from_str(text).context("fichier de configuration invalide")?;
+        cfg.validate()?;
+        Ok(cfg)
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        let r = &self.receiver;
+        if r.port.trim().is_empty() {
+            bail!("receiver.port est vide");
+        }
+        if r.baud == 0 {
+            bail!("receiver.baud doit être > 0");
+        }
+        if r.rtcm_port.is_empty() || !r.rtcm_port.chars().all(|c| c.is_ascii_alphanumeric()) {
+            bail!("receiver.rtcm_port doit être un nom de port UM980 (ex. COM2)");
+        }
+
+        match &self.base {
+            BaseMode::SurveyIn {
+                seconds,
+                horizontal_accuracy_m,
+                vertical_accuracy_m,
+            } => {
+                if *seconds == 0 {
+                    bail!("base.seconds doit être > 0");
+                }
+                if !(horizontal_accuracy_m.is_finite() && *horizontal_accuracy_m > 0.0)
+                    || !(vertical_accuracy_m.is_finite() && *vertical_accuracy_m > 0.0)
+                {
+                    bail!("base : les précisions du survey-in doivent être > 0");
+                }
+            }
+            BaseMode::Fixed {
+                latitude,
+                longitude,
+                height_m,
+            } => {
+                if !(latitude.is_finite() && (-90.0..=90.0).contains(latitude)) {
+                    bail!("base.latitude hors limites");
+                }
+                if !(longitude.is_finite() && (-180.0..=180.0).contains(longitude)) {
+                    bail!("base.longitude hors limites");
+                }
+                if !height_m.is_finite() {
+                    bail!("base.height_m invalide");
+                }
+            }
+        }
+
+        if self.rtcm.messages.is_empty() {
+            bail!("rtcm.messages est vide");
+        }
+        if let Some(m) = self
+            .rtcm
+            .messages
+            .iter()
+            .find(|m| !(1000..=1299).contains(*m))
+        {
+            bail!("rtcm.messages : numéro {m} hors de la plage RTCM 1000-1299");
+        }
+        if !(self.rtcm.period_s.is_finite() && self.rtcm.period_s > 0.0) {
+            bail!("rtcm.period_s doit être > 0");
+        }
+
+        let n = &self.ntrip;
+        if n.host.trim().is_empty() {
+            bail!("ntrip.host est vide");
+        }
+        if n.port == 0 {
+            bail!("ntrip.port doit être > 0");
+        }
+        let mount = n.mountpoint.trim_start_matches('/');
+        if mount.is_empty() || mount.chars().any(char::is_whitespace) {
+            bail!("ntrip.mountpoint invalide");
+        }
+        if n.password.is_empty() {
+            bail!("ntrip.password est vide");
+        }
+        Ok(())
+    }
+}
+
+fn default_baud() -> u32 {
+    115_200
+}
+fn default_rtcm_port() -> String {
+    "COM2".to_string()
+}
+fn default_true() -> bool {
+    true
+}
+fn default_ack_timeout_ms() -> u64 {
+    3_000
+}
+fn default_messages() -> Vec<u16> {
+    vec![1005, 1033, 1077, 1087, 1097, 1127]
+}
+fn default_period() -> f64 {
+    1.0
+}
+fn default_ntrip_port() -> u16 {
+    2102
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MINIMAL: &str = r#"
+[receiver]
+port = "/dev/ttyACM0"
+
+[base]
+mode = "survey-in"
+seconds = 600
+horizontal_accuracy_m = 2.0
+vertical_accuracy_m = 2.5
+
+[ntrip]
+host = "192.168.1.4"
+mountpoint = "BASE"
+password = "secret"
+"#;
+
+    #[test]
+    fn minimal_config_gets_defaults() {
+        let cfg = Config::parse(MINIMAL).unwrap();
+        assert_eq!(cfg.receiver.baud, 115_200);
+        assert_eq!(cfg.receiver.rtcm_port, "COM2");
+        assert!(cfg.receiver.save_config);
+        assert_eq!(cfg.rtcm, RtcmConfig::default());
+        assert_eq!(cfg.ntrip.port, 2102);
+        assert_eq!(cfg.ntrip.protocol, NtripVersion::V1);
+        assert_eq!(
+            cfg.base,
+            BaseMode::SurveyIn {
+                seconds: 600,
+                horizontal_accuracy_m: 2.0,
+                vertical_accuracy_m: 2.5
+            }
+        );
+    }
+
+    #[test]
+    fn fixed_base_and_v2_parse() {
+        let text = MINIMAL
+            .replace(
+                "mode = \"survey-in\"\nseconds = 600\nhorizontal_accuracy_m = 2.0\nvertical_accuracy_m = 2.5",
+                "mode = \"fixed\"\nlatitude = 48.85\nlongitude = 2.35\nheight_m = 35",
+            )
+            .replace("password = \"secret\"", "password = \"secret\"\nprotocol = \"v2\"\nusername = \"base\"");
+        let cfg = Config::parse(&text).unwrap();
+        assert!(matches!(cfg.base, BaseMode::Fixed { height_m, .. } if height_m == 35.0));
+        assert_eq!(cfg.ntrip.protocol, NtripVersion::V2);
+    }
+
+    #[test]
+    fn rejects_unknown_key_and_bad_values() {
+        assert!(Config::parse(&format!("{MINIMAL}\n[extra]\nx = 1\n")).is_err());
+        let bad_rtcm = format!("{MINIMAL}\n[rtcm]\nmessages = [42]\n");
+        assert!(Config::parse(&bad_rtcm)
+            .unwrap_err()
+            .to_string()
+            .contains("42"));
+        let no_password = MINIMAL.replace("password = \"secret\"", "password = \"\"");
+        assert!(Config::parse(&no_password).is_err());
+    }
+
+    #[test]
+    fn debug_hides_password() {
+        let cfg = Config::parse(MINIMAL).unwrap();
+        assert!(!format!("{:?}", cfg.ntrip).contains("secret"));
+    }
+}

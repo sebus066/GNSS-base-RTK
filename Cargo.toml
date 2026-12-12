@@ -1,0 +1,22 @@
+[package]
+name = "rtkbase-rs"
+version = "0.1.0"
+edition = "2021"
+description = "Logiciel de base GNSS : configure un UM980 en base et envoie son RTCM à un caster NTRIP"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serialport = { version = "4", default-features = false }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "signal"] }
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "ansi"] }
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1

@@ -113,7 +113,7 @@ struct BitWriter {
 impl BitWriter {
     fn put(&mut self, value: u64, n: u32) {
         for i in (0..n).rev() {
-            if self.bits % 8 == 0 {
+            if self.bits.is_multiple_of(8) {
                 self.bytes.push(0);
             }
             if (value >> i) & 1 == 1 {
@@ -147,7 +147,7 @@ mod tests {
 
     #[test]
     fn msg1005_layout_round_trips() {
-        let payload = msg1005(7, 4_200_000.1234, -170_000.5, 4_780_000.0);
+        let payload = msg1005(7, 4_200_000.123_4, -170_000.5, 4_780_000.0);
         assert_eq!(payload.len(), 19);
         let mut r = BitReader::new(&payload);
         assert_eq!(r.u(12).unwrap(), 1005);

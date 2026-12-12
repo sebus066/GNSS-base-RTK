@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-label="GNSS-base-RTK">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1d2a"/>
+      <stop offset="1" stop-color="#11384a"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.82" cy="0.35" r="0.6">
+      <stop offset="0" stop-color="#2fd1c0" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#2fd1c0" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="300" fill="url(#bg)"/>
+  <rect width="1200" height="300" fill="url(#glow)"/>
+  <!-- Ciel : cercles d'élévation et satellites -->
+  <g fill="none" stroke="#2fd1c0" stroke-opacity="0.35" stroke-width="2">
+    <circle cx="930" cy="150" r="120"/>
+    <circle cx="930" cy="150" r="80"/>
+    <circle cx="930" cy="150" r="40"/>
+    <line x1="810" y1="150" x2="1050" y2="150"/>
+    <line x1="930" y1="30" x2="930" y2="270"/>
+  </g>
+  <g fill="#2fd1c0">
+    <circle cx="985" cy="92" r="6"/>
+    <circle cx="868" cy="118" r="6"/>
+    <circle cx="905" cy="212" r="6"/>
+    <circle cx="1012" cy="188" r="6"/>
+    <circle cx="950" cy="160" r="6" fill="#f5b14c"/>
+  </g>
+  <!-- Liaison : base -> caster -->
+  <path d="M 980 150 L 1040 150" stroke="#f5b14c" stroke-width="3" stroke-dasharray="6 6" fill="none"/>
+  <text x="72" y="120" font-family="Helvetica, Arial, sans-serif" font-size="80" font-weight="700" fill="#ffffff">GNSS-base-RTK</text>
+  <text x="74" y="172" font-family="Helvetica, Arial, sans-serif" font-size="28" fill="#cfe9ef">Station de base GNSS en Rust</text>
+  <text x="74" y="214" font-family="Helvetica, Arial, sans-serif" font-size="22" fill="#2fd1c0">UM980 · ZED-F9P · mosaic-X5  →  RTKcast (NTRIP)</text>
+  <text x="74" y="262" font-family="Helvetica, Arial, sans-serif" font-size="18" fill="#7fa3ad">RTK Terrain</text>
+</svg>

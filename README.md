@@ -102,9 +102,14 @@ local. La configuration est protégée (voir plus bas).
 
 ## Configuration à distance
 
-Sur `http://<adresse-du-pi>:8080/config` : éditeur TOML complet (récepteur, base, RTCM, casters,
-page d'état). « Enregistrer » valide le fichier avant de l'écrire : une erreur est affichée avec sa
-ligne, et l'ancien fichier reste en place. Le changement s'applique après « Redémarrer la passerelle ».
+Sur `http://<adresse-du-pi>:8080/config` : formulaire de configuration par sections (récepteur, station de
+base, messages RTCM, réception satellites, casters NTRIP, page d'état). Les champs invalides sont signalés
+en direct, et « Enregistrer » reste désactivé tant qu'il reste une erreur. La validation finale est refaite
+par le serveur avant l'écriture : en cas d'échec, l'ancien fichier reste en place. Le changement
+s'applique après « Enregistrer et redémarrer ».
+
+L'API sous-jacente (JSON, authentifiée) : `GET /api/config` et `POST /api/config`. Le fichier TOML est
+réécrit à chaque enregistrement : les commentaires du fichier d'origine ne sont pas conservés.
 
 - Accès protégé par `[status] password` (identifiant `admin`). Sans mot de passe, la page est désactivée.
 - Le redémarrage quitte le programme : un superviseur doit le relancer. Exemple systemd (non testé) :

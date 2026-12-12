@@ -3,9 +3,9 @@
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub receiver: ReceiverConfig,
@@ -23,7 +23,7 @@ pub struct Config {
 pub const MAX_CASTERS: usize = 3;
 
 /// Page d'état HTTP en lecture seule.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct StatusConfig {
     /// Adresse d'écoute, ex. `0.0.0.0:8080`.
@@ -36,7 +36,7 @@ pub struct StatusConfig {
 }
 
 /// Port série du récepteur UM980.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReceiverConfig {
     /// Port série, typiquement `/dev/ttyACM0`.
@@ -61,7 +61,7 @@ pub struct ReceiverConfig {
 }
 
 /// Mode de station de base : levé (survey-in) ou position fixe.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(tag = "mode", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum BaseMode {
     /// Auto-relevé : la base calcule sa position pendant `seconds`, puis émet.
@@ -78,7 +78,7 @@ pub enum BaseMode {
     },
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct RtcmConfig {
     /// Messages RTCM à activer sur le récepteur.
@@ -98,7 +98,7 @@ impl Default for RtcmConfig {
     }
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NtripConfig {
     /// Adresse du caster (ex. RTKcast 192.168.1.4).
@@ -130,7 +130,7 @@ impl std::fmt::Debug for NtripConfig {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub enum NtripVersion {
     /// NTRIP v1 : `SOURCE motdepasse /MOUNT`.
     #[default]
@@ -153,6 +153,11 @@ impl Config {
         let cfg: Config = toml::from_str(text).context("fichier de configuration invalide")?;
         cfg.validate()?;
         Ok(cfg)
+    }
+
+    /// Texte TOML du fichier de configuration (les commentaires d'origine ne sont pas conservés).
+    pub fn to_toml(&self) -> Result<String> {
+        toml::to_string_pretty(self).context("sérialisation TOML")
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -361,6 +366,21 @@ password = "secret"
             .contains("42"));
         let no_password = MINIMAL.replace("password = \"secret\"", "password = \"\"");
         assert!(Config::parse(&no_password).is_err());
+    }
+
+    #[test]
+    fn toml_round_trip_keeps_every_setting() {
+        let text = format!(
+            "{MINIMAL}\n[status]\nlisten = \"127.0.0.1:9000\"\npassword = \"pw\"\n[[ntrip]]\nhost = \"10.0.0.2\"\nmountpoint = \"ALT\"\npassword = \"x\"\nprotocol = \"v2\"\nusername = \"u\"\n"
+        );
+        let cfg = Config::parse(&text).unwrap();
+        let again = Config::parse(&cfg.to_toml().unwrap()).unwrap();
+        assert_eq!(again.base, cfg.base);
+        assert_eq!(again.rtcm, cfg.rtcm);
+        assert_eq!(again.receiver.nmea_messages, cfg.receiver.nmea_messages);
+        assert_eq!(again.ntrip.len(), 2);
+        assert_eq!(again.ntrip[1].protocol, NtripVersion::V2);
+        assert_eq!(again.status.unwrap().password, "pw");
     }
 
     #[test]

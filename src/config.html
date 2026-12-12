@@ -5,75 +5,578 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RTKbase-rs · Configuration</title>
 <style>
-  body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 52rem; padding: 0 1rem; color: #1d1d1f; background: #f5f5f7; }
-  h1 { font-size: 1.4rem; margin: 0; }
-  .sub { color: #6e6e73; margin: .25rem 0 1rem; font-size: .9rem; }
-  a { color: #0066cc; }
-  textarea { width: 100%; height: 26rem; box-sizing: border-box; font-family: ui-monospace, monospace; font-size: .9rem; padding: .75rem; border: 1px solid #d2d2d7; border-radius: 8px; background: #fff; }
-  .bar { display: flex; gap: .5rem; align-items: center; margin-top: .75rem; flex-wrap: wrap; }
-  button { font: inherit; padding: .5rem 1rem; border-radius: 8px; border: 1px solid #0066cc; background: #0066cc; color: #fff; cursor: pointer; }
-  button.secondary { background: #fff; color: #0066cc; }
-  button:disabled { opacity: .5; cursor: default; }
-  #msg { white-space: pre-wrap; font-size: .9rem; }
-  .ok { color: #0a7d33; }
-  .ko { color: #b42318; }
+  :root {
+    --bg: #f3f5f8; --card: #ffffff; --ink: #0f172a; --muted: #64748b; --line: #e2e8f0;
+    --field: #ffffff; --accent: #0b7285; --accent-ink: #ffffff; --accent-soft: #e3f2f5;
+    --danger: #b42318; --danger-soft: #fdecea; --ok: #067647; --ok-soft: #e7f6ee;
+    --warn: #8a4b08; --warn-soft: #fef3e2; --shadow: 0 1px 2px rgba(15,23,42,.05), 0 6px 20px rgba(15,23,42,.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0a1120; --card: #111a2c; --ink: #e6edf7; --muted: #8b9bb4; --line: #22304a;
+      --field: #0c1526; --accent: #3bb8cc; --accent-ink: #06202a; --accent-soft: #123140;
+      --danger: #ff8a80; --danger-soft: #3a1b1b; --ok: #6ee7a7; --ok-soft: #10301f;
+      --warn: #ffc27a; --warn-soft: #3a2a12; --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header.top { position: sticky; top: 0; z-index: 10; background: var(--card); border-bottom: 1px solid var(--line); }
+  .top-in { max-width: 1120px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand svg { color: var(--accent); }
+  .brand b { font-size: 16px; display: block; }
+  .brand span { font-size: 13px; color: var(--muted); }
+  .top a { color: var(--accent); font-weight: 600; text-decoration: none; font-size: 14px; }
+
+  .shell { display: grid; grid-template-columns: 210px 1fr; gap: 28px; max-width: 1120px; margin: 0 auto; padding: 24px 24px 120px; }
+  nav.side { position: sticky; top: 84px; align-self: start; display: flex; flex-direction: column; gap: 2px; }
+  nav.side a { padding: 9px 12px; border-radius: 10px; color: var(--muted); text-decoration: none; font-weight: 600; font-size: 14px; }
+  nav.side a:hover { background: var(--card); color: var(--ink); }
+
+  main { min-width: 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); padding: 24px 26px; margin-bottom: 18px; scroll-margin-top: 90px; }
+  .card h2 { font-size: 17px; margin: 0 0 4px; }
+  .lead { color: var(--muted); margin: 0 0 18px; font-size: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 18px; }
+  .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .field > label, .lbl { font-size: 13px; font-weight: 600; }
+  input[type=text], input[type=number], input[type=password] {
+    height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--field); color: var(--ink); font: inherit; width: 100%;
+  }
+  input:focus-visible, button:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); border-color: var(--accent); }
+  .field.bad input { border-color: var(--danger); background: var(--danger-soft); }
+  .hint { font-size: 12px; color: var(--muted); }
+  .err { font-size: 12px; color: var(--danger); font-weight: 600; }
+  .err:empty { display: none; }
+  .sub { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 22px 0 10px; }
+
+  .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 3px; gap: 3px; flex-wrap: wrap; }
+  .seg button { border: 0; background: transparent; padding: 7px 14px; border-radius: 9px; font: inherit; font-weight: 600; color: var(--muted); cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+
+  .btn { height: 40px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .btn:hover:not(:disabled) { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+  .btn.danger { color: var(--danger); }
+  .btn.small { height: 32px; padding: 0 11px; font-size: 13px; border-radius: 9px; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+
+  .switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); }
+  .switch .t { font-weight: 600; font-size: 14px; }
+  .switch .hint { display: block; margin-top: 2px; }
+  .switch input { appearance: none; -webkit-appearance: none; flex: none; margin: 0; width: 42px; height: 24px; border-radius: 999px; background: var(--line); position: relative; cursor: pointer; transition: background .15s; }
+  .switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
+  .switch input:checked { background: var(--accent); }
+  .switch input:checked::after { transform: translateX(18px); }
+
+  .checks { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chk { display: inline-flex; align-items: center; gap: 8px; padding: 7px 13px; border: 1px solid var(--line); border-radius: 999px; cursor: pointer; font-size: 14px; background: var(--field); user-select: none; }
+  .chk input { margin: 0; accent-color: var(--accent); }
+  .chk:has(input:checked) { background: var(--accent-soft); border-color: var(--accent); }
+  .chk small { color: var(--muted); font-size: 12px; }
+  .extra { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+  .extra .pill-x { display: inline-flex; align-items: center; gap: 6px; padding: 5px 6px 5px 12px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 13px; }
+  .extra .pill-x button { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 15px; line-height: 1; padding: 2px 6px; border-radius: 999px; }
+  .extra .pill-x button:hover { background: rgba(0,0,0,.08); }
+  .extra input { width: 170px; height: 34px; }
+  .extra .err { width: 100%; }
+
+  .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+  .caster { border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-top: 14px; background: var(--field); }
+  .caster-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .caster-head h3 { margin: 0; font-size: 15px; display: flex; align-items: center; gap: 10px; }
+  .pill { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+  .add-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .notice { border-radius: 12px; padding: 12px 14px; font-size: 14px; margin: 0 0 16px; background: var(--warn-soft); color: var(--warn); }
+  .notice.error { background: var(--danger-soft); color: var(--danger); }
+  .notice[hidden] { display: none; }
+  .fine { font-size: 12px; color: var(--muted); margin-top: 14px; }
+
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: var(--card); border-top: 1px solid var(--line); box-shadow: 0 -8px 24px rgba(15,23,42,.08); }
+  .bar-in { max-width: 1120px; margin: 0 auto; padding: 12px 24px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .state { display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 600; color: var(--muted); }
+  .state .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .state.dirty { color: var(--warn); } .state.dirty .dot { background: #d97706; }
+  .state.bad { color: var(--danger); } .state.bad .dot { background: var(--danger); }
+  .state.ok { color: var(--ok); } .state.ok .dot { background: var(--ok); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  @media (max-width: 760px) {
+    .shell { grid-template-columns: 1fr; padding-bottom: 140px; }
+    nav.side { position: static; flex-direction: row; overflow-x: auto; }
+    nav.side a { white-space: nowrap; }
+    .bar-in { padding: 10px 14px; }
+  }
 </style>
 </head>
 <body>
-<h1>Configuration RTKbase-rs</h1>
-<p class="sub"><a href="/">← État de la passerelle</a> · Modifiez le TOML, enregistrez, puis redémarrez pour appliquer.</p>
-<textarea id="text" spellcheck="false" aria-label="Configuration TOML"></textarea>
-<div class="bar">
-  <button id="save">Enregistrer</button>
-  <button id="restart" class="secondary">Redémarrer la passerelle</button>
-  <span id="msg"></span>
+<header class="top">
+  <div class="top-in">
+    <div class="brand">
+      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 12v9M8 21h8"/><path d="M5 9a10 10 0 0 1 14 0M8 12a5 5 0 0 1 8 0"/><circle cx="12" cy="9" r="1.6" fill="currentColor"/></svg>
+      <div><b>RTKbase-rs</b><span>Configuration de la passerelle</span></div>
+    </div>
+    <a href="/">État de la passerelle →</a>
+  </div>
+</header>
+
+<div class="shell">
+  <nav class="side" aria-label="Sections">
+    <a href="#receiver">Récepteur</a>
+    <a href="#base">Station de base</a>
+    <a href="#rtcm">Messages RTCM</a>
+    <a href="#satellites">Réception satellites</a>
+    <a href="#casters">Casters NTRIP</a>
+    <a href="#status">Page d'état et accès</a>
+  </nav>
+
+  <main id="main">
+    <section class="card"><p class="lead">Chargement de la configuration…</p></section>
+  </main>
 </div>
+
+<div class="bar">
+  <div class="bar-in">
+    <div class="state" id="state"><span class="dot"></span><span id="state-text">Chargement…</span></div>
+    <div class="actions">
+      <button class="btn ghost" id="cancel" type="button">Annuler</button>
+      <button class="btn" id="save" type="button">Enregistrer</button>
+      <button class="btn primary" id="save-restart" type="button">Enregistrer et redémarrer</button>
+    </div>
+  </div>
+</div>
+
 <script>
-  const text = document.getElementById('text');
-  const msg = document.getElementById('msg');
-  const saveBtn = document.getElementById('save');
-  const restartBtn = document.getElementById('restart');
+"use strict";
 
-  function say(s, ok) {
-    msg.textContent = s;
-    msg.className = ok ? 'ok' : 'ko';
+// Choix proposés. Les numéros et phrases hors de ces listes restent possibles (chips « autres »).
+const RTCM_GROUPS = [
+  { name: "Référence", items: [[1005, "position de la base"], [1033, "récepteur et antenne"]] },
+  { name: "GPS", items: [[1077, "MSM7"], [1074, "MSM4"]] },
+  { name: "GLONASS", items: [[1087, "MSM7"], [1084, "MSM4"]] },
+  { name: "Galileo", items: [[1097, "MSM7"], [1094, "MSM4"]] },
+  { name: "BeiDou", items: [[1127, "MSM7"], [1124, "MSM4"]] },
+];
+const RTCM_PRESETS = [
+  { label: "MSM7 GPS·GLONASS·Galileo·BeiDou", value: [1005, 1033, 1077, 1087, 1097, 1127] },
+  { label: "GPS seul", value: [1005, 1077] },
+];
+const NMEA_CHOICES = [
+  ["GNGGA", "position et qualité du fix"],
+  ["GPGSV", "satellites GPS en vue"],
+  ["GLGSV", "satellites GLONASS en vue"],
+  ["GAGSV", "satellites Galileo en vue"],
+  ["GBGSV", "satellites BeiDou en vue"],
+  ["GNGSA", "satellites utilisés, DOP"],
+  ["GNRMC", "date, heure, vitesse"],
+];
+const MAX_CASTERS = 3;
+
+let cfg = null;      // copie de travail de la configuration
+let saved = "";      // dernière version connue sur le disque (JSON)
+let errors = {};     // erreurs de validation courantes, par clé de champ
+const main = document.getElementById("main");
+let uid = 0;
+
+// ---------- petites fonctions de construction du DOM ----------
+const $ = (tag, props = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v === undefined || v === null) continue;
+    if (k === "checked") el.checked = Boolean(v);
+    else if (k === "value") el.value = String(v);
+    else if (k === "text") el.textContent = String(v);
+    else if (k === "class") el.className = v;
+    else if (k === "dataset") Object.assign(el.dataset, v);
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (v === false) continue;
+    else el.setAttribute(k, v === true ? "" : String(v));
+  }
+  for (const kid of kids.flat()) {
+    if (kid === null || kid === undefined || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+};
+
+function field(key, label, control, hint) {
+  const id = "f" + ++uid;
+  if (control.tagName === "INPUT") control.id = id;
+  return $("div", { class: "field", dataset: key ? { key } : {} },
+    $("label", { for: id, text: label }),
+    control,
+    hint ? $("div", { class: "hint", text: hint }) : null,
+    key ? $("div", { class: "err", dataset: { err: key } }) : null);
+}
+
+function textIn(value, onInput, opts = {}) {
+  const el = $("input", { type: opts.type || "text", placeholder: opts.placeholder, autocomplete: opts.autocomplete || "off", spellcheck: "false",
+    oninput: (e) => { onInput(e.target.value); refresh(); } });
+  el.value = value ?? "";
+  return el;
+}
+
+function numIn(value, onInput, step = 1, min = undefined) {
+  const el = $("input", { type: "number", step: String(step), min, inputmode: "decimal",
+    oninput: (e) => { onInput(e.target.value === "" ? NaN : Number(e.target.value)); refresh(); } });
+  el.value = Number.isFinite(value) ? String(value) : "";
+  return el;
+}
+
+function passwordIn(value, onInput) {
+  const input = textIn(value, onInput, { type: "password", autocomplete: "new-password" });
+  input.type = "password";
+  const toggle = $("button", { type: "button", class: "btn ghost small", text: "Afficher",
+    onclick: () => {
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      toggle.textContent = show ? "Masquer" : "Afficher";
+    } });
+  return $("div", { class: "pw-row", style: "display:flex;gap:8px;align-items:center" }, input, toggle);
+}
+
+function switchRow(title, hint, checked, onChange) {
+  return $("div", { class: "switch" },
+    $("div", {}, $("span", { class: "t", text: title }), hint ? $("span", { class: "hint", text: hint }) : null),
+    $("input", { type: "checkbox", checked, role: "switch", onchange: (e) => onChange(e.target.checked) }));
+}
+
+function seg(options, current, onPick) {
+  return $("div", { class: "seg", role: "group" },
+    options.map(([value, label]) => $("button", { type: "button", "aria-pressed": value === current ? "true" : "false",
+      text: label, onclick: () => onPick(value) })));
+}
+
+function check(label, note, checked, onChange) {
+  return $("label", { class: "chk" },
+    $("input", { type: "checkbox", checked, onchange: (e) => onChange(e.target.checked) }),
+    $("span", { text: label }),
+    note ? $("small", { text: note }) : null);
+}
+
+function btn(label, onclick, cls = "") {
+  return $("button", { type: "button", class: "btn " + cls, text: label, onclick });
+}
+
+function section(id, title, lead, ...kids) {
+  return $("section", { class: "card", id }, $("h2", { text: title }), lead ? $("p", { class: "lead", text: lead }) : null, ...kids);
+}
+
+// Champs « autres valeurs » : chips retirables et saisie d'une valeur supplémentaire.
+function extras(key, items, onRemove, placeholder, onAdd) {
+  const input = $("input", { type: "text", placeholder, autocomplete: "off", spellcheck: "false" });
+  const addErr = $("div", { class: "err" });
+  const submit = () => {
+    const message = onAdd(input.value.trim());
+    if (message) { addErr.textContent = message; return; }
+    input.value = "";
+  };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } });
+  return $("div", { class: "field", dataset: { key } },
+    items.length ? $("div", { class: "extra" }, items.map((item) =>
+      $("span", { class: "pill-x" }, item, $("button", { type: "button", "aria-label": "Retirer " + item, text: "×", onclick: () => onRemove(item) })))) : null,
+    $("div", { class: "extra" }, input, btn("Ajouter", submit, "small"), addErr),
+    $("div", { class: "err", dataset: { err: key } }));
+}
+
+// ---------- sections ----------
+function receiverSection() {
+  const r = cfg.receiver;
+  return section("receiver", "Récepteur UM980",
+    "Port série du récepteur et paramètres de dialogue. Les commandes sont envoyées au démarrage.",
+    $("div", { class: "grid" },
+      field("receiver.port", "Port série", textIn(r.port, (v) => { r.port = v; }, { placeholder: "/dev/ttyACM0" }),
+        "Préférez le lien stable /dev/serial/by-id/… pour survivre aux changements de numéro USB."),
+      field("receiver.baud", "Débit (bauds)", numIn(r.baud, (v) => { r.baud = v; }, 1, 1), "115200 pour le UM980 par défaut."),
+      field("receiver.rtcm_port", "Port de sortie RTCM", textIn(r.rtcm_port, (v) => { r.rtcm_port = v; }, { placeholder: "COM2" }),
+        "Port du UM980 qui émet le RTCM. À confirmer selon le câblage."),
+      field("receiver.command_timeout_ms", "Délai d'acquittement (ms)", numIn(r.command_timeout_ms, (v) => { r.command_timeout_ms = v; }, 100, 1),
+        "Temps maximal d'attente de la réponse « OK » à chaque commande.")),
+    $("div", { class: "sub" }, "Sauvegarde"),
+    switchRow("Sauvegarder dans le récepteur (SAVECONFIG)",
+      "La configuration survit à un redémarrage du UM980.", r.save_config, (v) => { r.save_config = v; refresh(); }));
+}
+
+function baseSection() {
+  const b = cfg.base;
+  const setMode = (mode) => {
+    cfg.base = mode === "survey-in"
+      ? { mode, seconds: 600, horizontal_accuracy_m: 2.0, vertical_accuracy_m: 2.5 }
+      : { mode, latitude: 48.853, longitude: 2.35, height_m: 35 };
+    renderAll();
+  };
+  const body = b.mode === "survey-in"
+    ? [$("div", { class: "grid" },
+        field("base.seconds", "Durée du relevé (s)", numIn(b.seconds, (v) => { b.seconds = v; }, 60, 1), "600 s est un bon point de départ."),
+        field("base.h", "Précision horizontale (m)", numIn(b.horizontal_accuracy_m, (v) => { b.horizontal_accuracy_m = v; }, 0.1),
+          "La base cesse le relevé quand cette précision est atteinte."),
+        field("base.v", "Précision verticale (m)", numIn(b.vertical_accuracy_m, (v) => { b.vertical_accuracy_m = v; }, 0.1)))]
+    : [$("div", { class: "grid" },
+        field("base.latitude", "Latitude (°)", numIn(b.latitude, (v) => { b.latitude = v; }, 0.000001), "Degrés décimaux, ex. 48.853012"),
+        field("base.longitude", "Longitude (°)", numIn(b.longitude, (v) => { b.longitude = v; }, 0.000001), "Négative à l'ouest de Greenwich."),
+        field("base.height", "Hauteur (m)", numIn(b.height_m, (v) => { b.height_m = v; }, 0.001), "Hauteur ellipsoïdale de l'antenne."))];
+  return section("base", "Station de base",
+    "Comment la base détermine sa position. L'auto-relevé est pratique ; la position fixe est exacte si elle est connue.",
+    seg([["survey-in", "Auto-relevé (survey-in)"], ["fixed", "Position fixe"]], b.mode, setMode),
+    $("div", { style: "margin-top:18px" }, body));
+}
+
+function rtcmSection() {
+  const m = cfg.rtcm.messages;
+  const known = new Set(RTCM_GROUPS.flatMap((g) => g.items.map(([n]) => n)));
+  const setMessages = (list) => { cfg.rtcm.messages = list; renderAll(); };
+  const toggle = (n, on) => {
+    cfg.rtcm.messages = on ? [...new Set([...cfg.rtcm.messages, n])].sort((a, b) => a - b)
+      : cfg.rtcm.messages.filter((x) => x !== n);
+    refresh();
+  };
+  const others = m.filter((n) => !known.has(n));
+  return section("rtcm", "Messages RTCM",
+    "Messages que le récepteur émet vers la passerelle, puis vers chaque caster. Le MSM7 est le format courant des casters modernes.",
+    $("div", { class: "presets" }, RTCM_PRESETS.map((p) =>
+      btn(p.label, () => setMessages([...p.value]), "small"))),
+    RTCM_GROUPS.map((g) => $("div", { class: "group" },
+      $("div", { class: "sub" }, g.name),
+      $("div", { class: "checks" }, g.items.map(([n, note]) => check(String(n), note, m.includes(n), (on) => toggle(n, on)))))),
+    extras("rtcm.messages", others, (n) => setMessages(m.filter((x) => x !== Number(n))),
+      "autre numéro, ex. 1230", (text) => {
+        const n = Number(text);
+        if (!Number.isInteger(n) || n < 1000 || n > 1299) return "Numéro RTCM attendu entre 1000 et 1299.";
+        if (m.includes(n)) return "Ce numéro est déjà sélectionné.";
+        setMessages([...m, n].sort((a, b) => a - b));
+        return null;
+      }),
+    $("div", { class: "sub" }, "Cadence"),
+    $("div", { class: "grid" },
+      field("rtcm.period", "Période d'émission (s)", numIn(cfg.rtcm.period_s, (v) => { cfg.rtcm.period_s = v; }, 0.1),
+        "1 = chaque seconde. Certains messages, comme le 1005, peuvent être plus lents selon le réglage du UM980.")));
+}
+
+function satellitesSection() {
+  const r = cfg.receiver;
+  const known = new Set(NMEA_CHOICES.map(([n]) => n));
+  const setNmea = (list) => { r.nmea_messages = list; renderAll(); };
+  const toggle = (name, on) => {
+    r.nmea_messages = on ? [...new Set([...r.nmea_messages, name])] : r.nmea_messages.filter((x) => x !== name);
+    refresh();
+  };
+  const body = r.nmea
+    ? [
+        $("div", { class: "checks" }, NMEA_CHOICES.map(([name, note]) =>
+          check(name, note, r.nmea_messages.includes(name), (on) => toggle(name, on)))),
+        extras("nmea", r.nmea_messages.filter((x) => !known.has(x)),
+          (name) => setNmea(r.nmea_messages.filter((x) => x !== name)),
+          "autre phrase, ex. GNVTG",
+          (text) => {
+            const name = text.toUpperCase();
+            if (!/^[A-Z]{5}$/.test(name)) return "Cinq lettres attendues, ex. GNVTG.";
+            if (r.nmea_messages.includes(name)) return "Cette phrase est déjà sélectionnée.";
+            setNmea([...r.nmea_messages, name]);
+            return null;
+          }),
+      ]
+    : [$("p", { class: "hint", text: "Réception désactivée : la page n'affiche ni position ni satellites." })];
+  return section("satellites", "Réception satellites",
+    "La passerelle demande ces phrases NMEA au récepteur pour afficher la position, la qualité du fix et les satellites en vue.",
+    switchRow("Afficher position et satellites", "Commandes envoyées après la configuration de base. Un refus n'arrête pas le RTCM.",
+      r.nmea, (on) => { r.nmea = on; renderAll(); }),
+    $("div", { style: "margin-top:16px" }, body),
+    $("p", { class: "fine", text: "Syntaxe des phrases à confirmer sur la carte (voir README)." }));
+}
+
+function castersSection() {
+  const list = cfg.ntrip;
+  const add = () => {
+    list.push({ host: "", port: 2102, mountpoint: "", password: "", username: "", protocol: "v1" });
+    renderAll();
+  };
+  const remove = (i) => { list.splice(i, 1); renderAll(); };
+  return section("casters", "Casters NTRIP",
+    "De 1 à 3 casters. Le même RTCM part vers chacun, avec sa propre file d'attente et sa reconnexion automatique.",
+    $("div", { class: "add-row" },
+      $("span", { class: "hint", text: `${list.length} sur ${MAX_CASTERS} configurés` }),
+      Object.assign(btn("Ajouter un caster", add, "small"), { disabled: list.length >= MAX_CASTERS })),
+    list.map((c, i) => $("div", { class: "caster" },
+      $("div", { class: "caster-head" },
+        $("h3", {}, "Caster " + (i + 1), $("span", { class: "pill", text: c.protocol === "v2" ? "NTRIP v2 · POST" : "NTRIP v1 · SOURCE" })),
+        btn("Retirer", () => remove(i), "small danger")),
+      $("div", { class: "grid" },
+        field(`c${i}.host`, "Adresse du caster", textIn(c.host, (v) => { c.host = v; }, { placeholder: "192.168.1.4" })),
+        field(`c${i}.port`, "Port", numIn(c.port, (v) => { c.port = v; }, 1, 1)),
+        field(`c${i}.mount`, "Point de montage", textIn(c.mountpoint, (v) => { c.mountpoint = v; }, { placeholder: "BASE" })),
+        field(`c${i}.password`, "Mot de passe de la base", passwordIn(c.password, (v) => { c.password = v; }))),
+      $("div", { style: "margin-top:16px;display:flex;gap:18px;flex-wrap:wrap;align-items:flex-end" },
+        $("div", {}, $("div", { class: "lbl", style: "margin-bottom:6px", text: "Protocole" }),
+          seg([["v1", "v1 · SOURCE"], ["v2", "v2 · POST"]], c.protocol, (v) => { c.protocol = v; renderAll(); })),
+        c.protocol === "v2"
+          ? $("div", { style: "flex:1;min-width:220px" }, field(null, "Identifiant (v2)", textIn(c.username, (v) => { c.username = v; }, { placeholder: "base" }),
+              "Utilisé pour l'en-tête Basic de NTRIP v2."))
+          : null))));
+}
+
+function statusSection() {
+  const s = cfg.status;
+  const setOn = (on) => {
+    cfg.status = on ? { listen: "0.0.0.0:8080", password: "" } : null;
+    renderAll();
+  };
+  const body = s
+    ? [
+        $("div", { class: "grid", style: "margin-top:16px" },
+          field("status.listen", "Adresse d'écoute", textIn(s.listen, (v) => { s.listen = v; }, { placeholder: "0.0.0.0:8080" }),
+            "0.0.0.0:8080 écoute sur toutes les interfaces. Effectif au prochain démarrage."),
+          field(null, "Mot de passe de configuration", passwordIn(s.password, (v) => { s.password = v; }),
+            "Protège cette page (identifiant admin). Vide = configuration à distance désactivée.")),
+        !s.password ? $("div", { class: "notice", style: "margin-top:16px", text: "Sans mot de passe, cette page de configuration sera refusée au prochain chargement." }) : null,
+      ]
+    : [$("p", { class: "hint", style: "margin-top:12px", text: "Pas de page web : la passerelle tourne sans interface. Réactivez-la ici puis redémarrez." })];
+  return section("status", "Page d'état et accès",
+    "La page d'état est publique en lecture ; la configuration est protégée par mot de passe.",
+    switchRow("Activer la page d'état web", "Affiche l'état de la passerelle, la position et les satellites.", Boolean(s), setOn),
+    ...body);
+}
+
+// ---------- validation (miroir des règles du serveur) ----------
+function validate(c) {
+  const e = {};
+  const pos = (x) => Number.isFinite(x) && x > 0;
+  const r = c.receiver;
+  if (!r.port.trim()) e["receiver.port"] = "Indiquez le port série.";
+  if (!(Number.isInteger(r.baud) && r.baud > 0)) e["receiver.baud"] = "Entier positif requis.";
+  if (!/^[A-Za-z0-9]+$/.test(r.rtcm_port)) e["receiver.rtcm_port"] = "Lettres et chiffres uniquement, ex. COM2.";
+  if (!(Number.isInteger(r.command_timeout_ms) && r.command_timeout_ms > 0)) e["receiver.command_timeout_ms"] = "Entier positif, en millisecondes.";
+  if (r.nmea && r.nmea_messages.length === 0) e.nmea = "Choisissez au moins une phrase, ou désactivez la réception.";
+  const bad = r.nmea_messages.find((m) => !/^[A-Z]{5}$/.test(m));
+  if (bad) e.nmea = `« ${bad} » : cinq lettres majuscules attendues.`;
+
+  const b = c.base;
+  if (b.mode === "survey-in") {
+    if (!(Number.isInteger(b.seconds) && b.seconds > 0)) e["base.seconds"] = "Durée en secondes, entier positif.";
+    if (!pos(b.horizontal_accuracy_m)) e["base.h"] = "Précision positive requise.";
+    if (!pos(b.vertical_accuracy_m)) e["base.v"] = "Précision positive requise.";
+  } else {
+    if (!(Number.isFinite(b.latitude) && b.latitude >= -90 && b.latitude <= 90)) e["base.latitude"] = "Entre -90 et 90.";
+    if (!(Number.isFinite(b.longitude) && b.longitude >= -180 && b.longitude <= 180)) e["base.longitude"] = "Entre -180 et 180.";
+    if (!Number.isFinite(b.height_m)) e["base.height"] = "Valeur numérique requise.";
   }
 
-  async function load() {
-    try {
-      const res = await fetch('/api/config', { cache: 'no-store' });
-      if (!res.ok) throw new Error(await res.text());
-      text.value = await res.text();
-      say('Configuration chargée.', true);
-    } catch (e) {
-      say('Chargement impossible : ' + e.message, false);
-    }
+  if (c.rtcm.messages.length === 0) e["rtcm.messages"] = "Choisissez au moins un message.";
+  const wrong = c.rtcm.messages.find((n) => !(Number.isInteger(n) && n >= 1000 && n <= 1299));
+  if (wrong !== undefined) e["rtcm.messages"] = `Numéro ${wrong} hors de la plage 1000-1299.`;
+  if (!pos(c.rtcm.period_s)) e["rtcm.period"] = "Période positive requise.";
+
+  if (c.status) {
+    const m = /^([^\s:]+):(\d{1,5})$/.exec(c.status.listen.trim());
+    if (!m || Number(m[2]) > 65535) e["status.listen"] = "Format attendu : adresse:port, ex. 0.0.0.0:8080.";
   }
 
-  saveBtn.addEventListener('click', async () => {
-    saveBtn.disabled = true;
-    try {
-      const res = await fetch('/api/config', { method: 'POST', body: text.value, headers: { 'Content-Type': 'text/plain' } });
-      const body = await res.text();
-      say(body.trim(), res.ok);
-    } catch (e) {
-      say('Enregistrement impossible : ' + e.message, false);
-    } finally {
-      saveBtn.disabled = false;
-    }
+  const n = c.ntrip.length;
+  if (n < 1 || n > MAX_CASTERS) e._global = `Il faut entre 1 et ${MAX_CASTERS} casters.`;
+  c.ntrip.forEach((k, i) => {
+    if (!k.host.trim()) e[`c${i}.host`] = "Adresse requise.";
+    if (!(Number.isInteger(k.port) && k.port >= 1 && k.port <= 65535)) e[`c${i}.port`] = "Port entre 1 et 65535.";
+    const mount = k.mountpoint.replace(/^\/+/, "");
+    if (!mount || /\s/.test(mount)) e[`c${i}.mount`] = "Point de montage requis, sans espace.";
+    if (!k.password) e[`c${i}.password`] = "Mot de passe requis.";
   });
+  return e;
+}
 
-  restartBtn.addEventListener('click', async () => {
-    if (!confirm('Redémarrer la passerelle maintenant ? La diffusion RTCM sera interrompue quelques secondes.')) return;
-    try {
-      await fetch('/api/restart', { method: 'POST' });
-      say('Redémarrage en cours… rechargez cette page dans quelques secondes.', true);
-    } catch (e) {
-      say('Redémarrage impossible : ' + e.message, false);
+// ---------- rafraîchissement ----------
+const isDirty = () => cfg !== null && JSON.stringify(cfg) !== saved;
+
+// Met à jour messages d'erreur, états et boutons sans reconstruire le formulaire (le focus reste).
+function refresh() {
+  if (!cfg) return;
+  errors = validate(cfg);
+  document.querySelectorAll("[data-err]").forEach((el) => { el.textContent = errors[el.dataset.err] || ""; });
+  document.querySelectorAll("[data-key]").forEach((el) => el.classList.toggle("bad", Boolean(errors[el.dataset.key])));
+  const count = Object.keys(errors).length;
+  const global = document.getElementById("global");
+  if (global) { global.textContent = errors._global || ""; global.hidden = !errors._global; }
+
+  const state = document.getElementById("state");
+  const text = document.getElementById("state-text");
+  const dirty = isDirty();
+  state.className = "state " + (count ? "bad" : dirty ? "dirty" : "ok");
+  text.textContent = count ? `${count} champ${count > 1 ? "s" : ""} à corriger`
+    : dirty ? "Modifications non enregistrées" : "Tout est enregistré";
+  document.getElementById("cancel").disabled = !dirty;
+  document.getElementById("save").disabled = count > 0 || !dirty;
+  document.getElementById("save-restart").disabled = count > 0;
+}
+
+function renderAll() {
+  main.replaceChildren(
+    $("div", { id: "global", class: "notice error", hidden: true }),
+    receiverSection(), baseSection(), rtcmSection(), satellitesSection(), castersSection(), statusSection(),
+    $("p", { class: "fine", text: "À l'enregistrement, le fichier TOML est réécrit : les commentaires du fichier d'origine ne sont pas conservés." }));
+  refresh();
+}
+
+// ---------- chargement, enregistrement, redémarrage ----------
+function flash(message, kind) {
+  document.getElementById("state-text").textContent = message;
+  document.getElementById("state").className = "state " + (kind === "ok" ? "ok" : "bad");
+}
+
+async function load() {
+  try {
+    const res = await fetch("/api/config", { cache: "no-store" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    cfg = data;
+    saved = JSON.stringify(cfg);
+    renderAll();
+  } catch (err) {
+    main.replaceChildren($("section", { class: "card" },
+      $("h2", { text: "Configuration indisponible" }),
+      $("p", { class: "lead", text: String(err.message || err) }),
+      $("p", { class: "hint", text: "Vérifiez le mot de passe et que le fichier rtkbase.toml est valide." })));
+  }
+}
+
+async function save(restart) {
+  if (Object.keys(validate(cfg)).length) { refresh(); return; }
+  if (restart && !confirm("Enregistrer puis redémarrer la passerelle ? Le RTCM est interrompu quelques secondes.")) return;
+  setBusy(true);
+  try {
+    const res = await fetch("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cfg) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    saved = JSON.stringify(cfg);
+    if (restart) {
+      await fetch("/api/restart", { method: "POST" });
+      flash("Enregistré. Redémarrage en cours…", "ok");
+      setTimeout(() => location.reload(), 4000);
+    } else {
+      flash(data.message || "Enregistré.", "ok");
     }
-  });
+  } catch (err) {
+    flash("Enregistrement refusé : " + (err.message || err), "bad");
+  } finally {
+    setBusy(false);
+    refresh();
+  }
+}
 
-  load();
+function setBusy(busy) {
+  for (const id of ["save", "save-restart", "cancel"]) document.getElementById(id).disabled = busy;
+}
+
+document.getElementById("save").addEventListener("click", () => save(false));
+document.getElementById("save-restart").addEventListener("click", () => save(true));
+document.getElementById("cancel").addEventListener("click", () => {
+  cfg = JSON.parse(saved);
+  renderAll();
+});
+window.addEventListener("beforeunload", (e) => { if (isDirty()) { e.preventDefault(); e.returnValue = ""; } });
+
+load();
 </script>
 </body>
 </html>

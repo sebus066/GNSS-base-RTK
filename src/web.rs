@@ -262,41 +262,55 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+/// Erreur renvoyée à l'interface : `{"error": "..."}`.
+fn json_error(line: &'static str, message: impl std::fmt::Display) -> Response {
+    let body = serde_json::json!({ "error": message.to_string() });
+    Response::new(line, JSON, body.to_string())
+}
+
+/// La configuration courante, lue sur le disque, en JSON.
 fn read_config(control: &Control) -> Response {
-    match std::fs::read(&control.config_path) {
-        Ok(bytes) => Response::new("200 OK", TEXT, bytes),
-        Err(err) => Response::new(
-            "500 Internal Server Error",
-            TEXT,
-            format!("lecture impossible : {err}\n"),
-        ),
+    match Config::load(&control.config_path) {
+        Ok(cfg) => match serde_json::to_vec(&cfg) {
+            Ok(body) => Response::new("200 OK", JSON, body),
+            Err(err) => json_error("500 Internal Server Error", err),
+        },
+        Err(err) => json_error("500 Internal Server Error", format!("{err:#}")),
     }
 }
 
-/// Valide le TOML reçu, puis l'écrit à la place de l'ancien (fichier temporaire + renommage).
+/// Reçoit la configuration en JSON, la valide, puis l'écrit en TOML
+/// (fichier temporaire + renommage : l'ancien fichier reste intact en cas d'échec).
 fn save_config(req: &Request, control: &Control) -> Response {
-    let Ok(text) = std::str::from_utf8(&req.body) else {
-        return Response::new("400 Bad Request", TEXT, "le contenu doit être en UTF-8\n");
+    let cfg: Config = match serde_json::from_slice(&req.body) {
+        Ok(cfg) => cfg,
+        Err(err) => return json_error("400 Bad Request", format!("données invalides : {err}")),
     };
-    if let Err(err) = Config::parse(text) {
-        return Response::new("400 Bad Request", TEXT, format!("{err:#}\n"));
+    if let Err(err) = cfg.validate() {
+        return json_error("400 Bad Request", format!("{err:#}"));
     }
+    let text = match cfg.to_toml() {
+        Ok(text) => text,
+        Err(err) => return json_error("500 Internal Server Error", format!("{err:#}")),
+    };
     let tmp = control.config_path.with_extension("toml.tmp");
     let written =
-        std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &control.config_path));
+        std::fs::write(&tmp, &text).and_then(|()| std::fs::rename(&tmp, &control.config_path));
     match written {
         Ok(()) => {
             info!(path = %control.config_path.display(), "configuration enregistrée depuis la page web");
             Response::new(
                 "200 OK",
-                TEXT,
-                "Enregistré. Redémarrez la passerelle pour appliquer les changements.\n",
+                JSON,
+                serde_json::json!({
+                    "message": "Enregistré. Redémarrez la passerelle pour appliquer les changements."
+                })
+                .to_string(),
             )
         }
-        Err(err) => Response::new(
+        Err(err) => json_error(
             "500 Internal Server Error",
-            TEXT,
-            format!("écriture impossible : {err}\n"),
+            format!("écriture impossible : {err}"),
         ),
     }
 }
@@ -358,6 +372,15 @@ password = "secret"
         format!("Basic {token}")
     }
 
+    /// Configuration de `VALID` en JSON, avec un autre temps de survey-in.
+    fn json_with_seconds(seconds: u32) -> String {
+        let mut cfg = Config::parse(VALID).unwrap();
+        if let crate::config::BaseMode::SurveyIn { seconds: s, .. } = &mut cfg.base {
+            *s = seconds;
+        }
+        serde_json::to_string(&cfg).unwrap()
+    }
+
     fn body_text(resp: &Response) -> String {
         String::from_utf8(resp.body.clone()).unwrap()
     }
@@ -394,7 +417,7 @@ password = "secret"
         assert_eq!(wrong.line, "401 Unauthorized");
         let ok = route(&req("GET", "/config", Some(&basic("pw")), ""), &s, &c);
         assert_eq!(ok.line, "200 OK");
-        assert!(body_text(&ok).contains("<textarea"));
+        assert!(body_text(&ok).contains("Casters NTRIP"));
     }
 
     #[test]
@@ -403,7 +426,8 @@ password = "secret"
         let c = control("pw", "read");
         let resp = route(&req("GET", "/api/config", Some(&basic("pw")), ""), &s, &c);
         assert_eq!(resp.line, "200 OK");
-        assert!(body_text(&resp).contains("[[ntrip]]"));
+        assert_eq!(resp.content_type, JSON);
+        assert!(body_text(&resp).contains("\"host\":\"192.168.1.4\""));
     }
 
     #[test]
@@ -415,12 +439,13 @@ password = "secret"
                 "POST",
                 "/api/config",
                 Some(&basic("pw")),
-                "[receiver]\nport = 3\n",
+                "{\"receiver\":{\"port\":3}}",
             ),
             &s,
             &c,
         );
         assert_eq!(bad.line, "400 Bad Request");
+        assert!(body_text(&bad).contains("error"));
         assert!(std::fs::read_to_string(&c.config_path)
             .unwrap()
             .contains("[[ntrip]]"));
@@ -430,9 +455,13 @@ password = "secret"
     fn saves_valid_config_atomically() {
         let s = status();
         let c = control("pw", "save");
-        let updated = VALID.replace("seconds = 600", "seconds = 1200");
         let resp = route(
-            &req("POST", "/api/config", Some(&basic("pw")), &updated),
+            &req(
+                "POST",
+                "/api/config",
+                Some(&basic("pw")),
+                &json_with_seconds(1200),
+            ),
             &s,
             &c,
         );
@@ -509,7 +538,7 @@ password = "secret"
         let addr = listener.local_addr().unwrap();
         tokio::spawn(serve(listener, status, control));
 
-        let body = VALID.replace("seconds = 600", "seconds = 900");
+        let body = json_with_seconds(900);
         let request = format!(
             "POST /api/config HTTP/1.1\r\nHost: t\r\nAuthorization: {}\r\nContent-Length: {}\r\n\r\n{body}",
             basic("pw"),

@@ -35,6 +35,18 @@ programme :
 Le binaire est statique et ne dépend d'aucune bibliothèque système. Il fait partie du projet
 **RTK Terrain**, avec **RTKcast** comme caster.
 
+## Aperçu
+
+Captures en [mode simulation](#simulation) : satellites, position et casters sont fictifs ou locaux.
+
+**Page d'état** : radar de ciel, position de la base, récepteur et casters.
+
+<p align="center"><img src="docs/captures/etat.png" alt="Page d'état : radar des satellites, carte et état des casters" width="820"></p>
+
+| Configuration du récepteur | Casters NTRIP |
+|---|---|
+| <img src="docs/captures/configuration.png" alt="Page de configuration, section récepteur GNSS"> | <img src="docs/captures/casters.png" alt="Page de configuration, section casters NTRIP"> |
+
 ## Fonctionnalités
 
 - Trois familles de récepteurs : Unicore UM980, u-blox ZED-F9P, Septentrio mosaic-X5

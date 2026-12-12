@@ -402,7 +402,8 @@ mod tests {
     use std::path::Path;
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("rtkbase-rinex-{}-{name}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("gnss-base-rinex-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         dir
     }

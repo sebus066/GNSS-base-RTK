@@ -133,7 +133,7 @@ fn program_line(now_gps_ms: i64) -> String {
         utc.year, utc.month, utc.day, utc.hour, utc.minute, utc.second as u32
     );
     header_line(
-        &format!("{:<20}{:<20}{:<20}", "rtkbase-rs", "", date),
+        &format!("{:<20}{:<20}{:<20}", "gnss-base-rtk", "", date),
         "PGM / RUN BY / DATE",
     )
 }

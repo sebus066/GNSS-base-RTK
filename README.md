@@ -1,4 +1,4 @@
-# RTKbase-rs
+# GNSS-base-RTK
 
 Logiciel de base GNSS en Rust pour un récepteur **UM980** (Unicore) branché en USB sur un
 Raspberry Pi Zero 2 W. Il remplace RTKBase pour un cas limité :
@@ -28,11 +28,11 @@ dépendance système sur le Pi.
 ## Configuration
 
 ```bash
-cp rtkbase.example.toml rtkbase.toml   # rtkbase.toml contient le mot de passe, il est ignoré par git
-./target/aarch64-unknown-linux-musl/release/rtkbase-rs rtkbase.toml
+cp gnss-base-rtk.example.toml gnss-base-rtk.toml   # gnss-base-rtk.toml contient le mot de passe, il est ignoré par git
+./target/aarch64-unknown-linux-musl/release/gnss-base-rtk gnss-base-rtk.toml
 ```
 
-Sans argument, le programme lit `rtkbase.toml` dans le répertoire courant. Les traces
+Sans argument, le programme lit `gnss-base-rtk.toml` dans le répertoire courant. Les traces
 n'affichent jamais le mot de passe. `RUST_LOG` n'est pas géré : le niveau est INFO.
 
 ## Fonctionnement
@@ -169,7 +169,7 @@ réécrit à chaque enregistrement : les commentaires du fichier d'origine ne so
 
 ```ini
 [Service]
-ExecStart=/home/pi/rtkbase-rs /home/pi/rtkbase.toml
+ExecStart=/home/pi/gnss-base-rtk /home/pi/gnss-base-rtk.toml
 Restart=always
 ```
 
@@ -182,7 +182,7 @@ des commandes avant de l'ajouter.
 
 ## Simulation (test sans récepteur)
 
-`RTKBASE_SIMULATE=1 ./rtkbase-rs rtkbase.toml` remplit la page d'état avec une position et des satellites
+`GNSS_BASE_SIMULATE=1 ./gnss-base-rtk gnss-base-rtk.toml` remplit la page d'état avec une position et des satellites
 fictifs, sans ouvrir le port série. Les casters restent configurés et tentent de se connecter normalement.
 Ce mode sert uniquement à tester l'interface : il n'envoie aucun RTCM au caster.
 
@@ -205,8 +205,8 @@ sur la page. Leur syntaxe n'est pas vérifiée (même réserve que pour les comm
 
 | Fichier | Matériel | Système |
 |---|---|---|
-| `rtkbase-rs-aarch64` | Pi Zero 2 W, Pi 3, Pi 4, Pi 5 | Raspberry Pi OS 64 bits (recommandé) |
-| `rtkbase-rs-armv7` | Pi 3, Pi 4, Pi 5 | Raspberry Pi OS 32 bits |
+| `gnss-base-rtk-aarch64` | Pi Zero 2 W, Pi 3, Pi 4, Pi 5 | Raspberry Pi OS 64 bits (recommandé) |
+| `gnss-base-rtk-armv7` | Pi 3, Pi 4, Pi 5 | Raspberry Pi OS 32 bits |
 
 Les deux sont statiques : rien à installer sur le Pi. Les anciens Pi (Zero W, Pi 1) ne sont pas visés.
 

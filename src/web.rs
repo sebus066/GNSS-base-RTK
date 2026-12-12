@@ -191,7 +191,7 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 
 async fn write_response(sock: &mut TcpStream, resp: &Response) -> io::Result<()> {
     let challenge = if resp.challenge {
-        "WWW-Authenticate: Basic realm=\"RTKbase-rs\"\r\n"
+        "WWW-Authenticate: Basic realm=\"GNSS-base-RTK\"\r\n"
     } else {
         ""
     };
@@ -237,7 +237,7 @@ fn protected(req: &Request, control: &Control, action: impl FnOnce() -> Response
         return Response::new(
             "403 Forbidden",
             TEXT,
-            "configuration à distance désactivée : définir [status] password dans rtkbase.toml\n",
+            "configuration à distance désactivée : définir [status] password dans gnss-base-rtk.toml\n",
         );
     }
     if !authorized(req.authorization.as_deref(), &control.password) {
@@ -349,7 +349,7 @@ password = "secret"
 
     fn control(password: &str, name: &str) -> Control {
         let path =
-            std::env::temp_dir().join(format!("rtkbase-web-{name}-{}.toml", std::process::id()));
+            std::env::temp_dir().join(format!("gnss-base-web-{name}-{}.toml", std::process::id()));
         std::fs::write(&path, VALID).unwrap();
         Control {
             config_path: path,
@@ -391,7 +391,7 @@ password = "secret"
         let c = control("", "public");
         let root = route(&req("GET", "/", None, ""), &s, &c);
         assert_eq!(root.line, "200 OK");
-        assert!(body_text(&root).contains("RTKbase-rs"));
+        assert!(body_text(&root).contains("GNSS-base-RTK"));
         let json = route(&req("GET", "/api/status", None, ""), &s, &c);
         let value: serde_json::Value = serde_json::from_slice(&json.body).unwrap();
         assert_eq!(value["casters"][0]["frames_sent"], 3);

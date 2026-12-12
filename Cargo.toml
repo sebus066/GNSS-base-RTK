@@ -1,5 +1,5 @@
 [package]
-name = "rtkbase-rs"
+name = "gnss-base-rtk"
 version = "0.1.0"
 edition = "2021"
 description = "Logiciel de base GNSS : configure un UM980 en base et envoie son RTCM à un caster NTRIP"

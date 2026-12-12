@@ -19,7 +19,7 @@ use tracing::{info, warn};
 use crate::config::{NtripConfig, NtripVersion};
 use crate::status::CasterStatus;
 
-pub const USER_AGENT: &str = concat!("NTRIP RTKbase-rs/", env!("CARGO_PKG_VERSION"));
+pub const USER_AGENT: &str = concat!("NTRIP GNSS-base-RTK/", env!("CARGO_PKG_VERSION"));
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
 

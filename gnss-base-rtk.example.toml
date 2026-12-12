@@ -1,4 +1,4 @@
-# Copier en rtkbase.toml et adapter. rtkbase.toml contient le mot de passe : ne pas le versionner.
+# Copier en gnss-base-rtk.toml et adapter. gnss-base-rtk.toml contient le mot de passe : ne pas le versionner.
 
 [receiver]
 port = "/dev/ttyACM0"        # port USB du UM980

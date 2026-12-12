@@ -1,4 +1,4 @@
-//! Configuration TOML de RTKbase-rs.
+//! Configuration TOML de GNSS-base-RTK.
 
 use std::path::Path;
 

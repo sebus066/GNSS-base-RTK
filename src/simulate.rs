@@ -1,4 +1,4 @@
-//! Mode simulation (`RTKBASE_SIMULATE=1`) : remplit l'état avec une position et des satellites
+//! Mode simulation (`GNSS_BASE_SIMULATE=1`) : remplit l'état avec une position et des satellites
 //! fictifs, sans port série. Sert à tester la page d'état et le radar sans récepteur.
 
 use std::sync::atomic::Ordering;

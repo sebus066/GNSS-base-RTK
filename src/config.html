@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RTKbase-rs · Configuration</title>
+<title>GNSS-base-RTK · Configuration</title>
 <style>
   :root {
     --bg: #f3f5f8; --card: #ffffff; --ink: #0f172a; --muted: #64748b; --line: #e2e8f0;
@@ -118,7 +118,7 @@
   <div class="top-in">
     <div class="brand">
       <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 12v9M8 21h8"/><path d="M5 9a10 10 0 0 1 14 0M8 12a5 5 0 0 1 8 0"/><circle cx="12" cy="9" r="1.6" fill="currentColor"/></svg>
-      <div><b>RTKbase-rs</b><span>Configuration de la passerelle</span></div>
+      <div><b>GNSS-base-RTK</b><span>Configuration de la passerelle</span></div>
     </div>
     <a href="/">État de la passerelle →</a>
   </div>
@@ -595,7 +595,7 @@ async function load() {
     main.replaceChildren($("section", { class: "card" },
       $("h2", { text: "Configuration indisponible" }),
       $("p", { class: "lead", text: String(err.message || err) }),
-      $("p", { class: "hint", text: "Vérifiez le mot de passe et que le fichier rtkbase.toml est valide." })));
+      $("p", { class: "hint", text: "Vérifiez le mot de passe et que le fichier gnss-base-rtk.toml est valide." })));
   }
 }
 

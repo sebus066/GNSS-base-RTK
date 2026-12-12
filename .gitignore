@@ -1,4 +1,4 @@
 target/
-rtkbase.toml
+gnss-base-rtk.toml
 *.log
 dist/

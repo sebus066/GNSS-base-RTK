@@ -8,13 +8,13 @@ use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tracing::{error, info, warn};
 
-use rtkbase_rs::config::Config;
-use rtkbase_rs::ntrip::{self, Backoff};
-use rtkbase_rs::status::Status;
-use rtkbase_rs::web::{self, Control};
-use rtkbase_rs::{receiver, recorder, serial, um980};
+use gnss_base_rtk::config::Config;
+use gnss_base_rtk::ntrip::{self, Backoff};
+use gnss_base_rtk::status::Status;
+use gnss_base_rtk::web::{self, Control};
+use gnss_base_rtk::{receiver, recorder, serial, um980};
 
-const DEFAULT_CONFIG: &str = "rtkbase.toml";
+const DEFAULT_CONFIG: &str = "gnss-base-rtk.toml";
 const RETRY_SERIAL: Duration = Duration::from_secs(5);
 /// File d'attente par caster (≈ 170 s de RTCM à 6 messages/s).
 const QUEUE_FRAMES: usize = 1024;
@@ -87,7 +87,7 @@ async fn main() -> Result<()> {
         )));
     }
 
-    let simulate = std::env::var("RTKBASE_SIMULATE").is_ok_and(|v| v == "1");
+    let simulate = std::env::var("GNSS_BASE_SIMULATE").is_ok_and(|v| v == "1");
     if simulate {
         warn!("mode simulation : position et satellites fictifs, aucun port série utilisé");
     }
@@ -99,7 +99,7 @@ async fn main() -> Result<()> {
     tokio::select! {
         () = async {
             if simulate {
-                rtkbase_rs::simulate::run(status.clone(), base, sinks.clone()).await;
+                gnss_base_rtk::simulate::run(status.clone(), base, sinks.clone()).await;
             } else {
                 supervise(&cfg, &sinks, recorder_tx.as_ref(), &status).await;
             }

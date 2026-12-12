@@ -42,7 +42,11 @@ pub fn nearest_gps_ms_of_day(tod_ms: i64, now_gps_ms: i64) -> i64 {
 /// (modulo `modulus`) vaut `week`.
 pub fn resolve_week(week: i64, modulus: i64, now_week: i64) -> i64 {
     let diff = (week - now_week).rem_euclid(modulus);
-    let centred = if diff > modulus / 2 { diff - modulus } else { diff };
+    let centred = if diff > modulus / 2 {
+        diff - modulus
+    } else {
+        diff
+    };
     now_week + centred
 }
 
@@ -140,16 +144,22 @@ mod tests {
         assert_eq!(c.day_of_year, 252);
         // Époque GPS : 6 janvier 1980, et 5 janvier à 23 h 59 min 42 s en UTC.
         let gps_epoch = calendar_at(0, 0);
-        assert_eq!((gps_epoch.year, gps_epoch.month, gps_epoch.day), (1980, 1, 6));
+        assert_eq!(
+            (gps_epoch.year, gps_epoch.month, gps_epoch.day),
+            (1980, 1, 6)
+        );
         let utc_before = calendar_at(0, GPS_MINUS_UTC_MS);
-        assert_eq!((utc_before.day, utc_before.hour, utc_before.minute), (5, 23, 59));
+        assert_eq!(
+            (utc_before.day, utc_before.hour, utc_before.minute),
+            (5, 23, 59)
+        );
         assert!((utc_before.second - 42.0).abs() < 1e-9);
     }
 
     #[test]
     fn nearest_day_picks_the_closest_instant() {
         let now = 10 * MS_PER_DAY + 23 * 3_600_000; // 23 h du jour 10
-        // Un temps de jour de 00 h 30 est dans une demi-journée : c'est le jour 11.
+                                                    // Un temps de jour de 00 h 30 est dans une demi-journée : c'est le jour 11.
         assert_eq!(
             nearest_gps_ms_of_day(1_800_000, now),
             11 * MS_PER_DAY + 1_800_000

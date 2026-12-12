@@ -55,28 +55,80 @@ pub struct SignalSpec {
 }
 
 static GPS_SIGNALS: [SignalSpec; 4] = [
-    SignalSpec { sig_id: 2, code: "1C", carrier: Carrier::Fixed(1_575.42e6) },
-    SignalSpec { sig_id: 8, code: "2C", carrier: Carrier::Fixed(1_227.60e6) },
-    SignalSpec { sig_id: 15, code: "2W", carrier: Carrier::Fixed(1_227.60e6) },
-    SignalSpec { sig_id: 20, code: "5Q", carrier: Carrier::Fixed(1_176.45e6) },
+    SignalSpec {
+        sig_id: 2,
+        code: "1C",
+        carrier: Carrier::Fixed(1_575.42e6),
+    },
+    SignalSpec {
+        sig_id: 8,
+        code: "2C",
+        carrier: Carrier::Fixed(1_227.60e6),
+    },
+    SignalSpec {
+        sig_id: 15,
+        code: "2W",
+        carrier: Carrier::Fixed(1_227.60e6),
+    },
+    SignalSpec {
+        sig_id: 20,
+        code: "5Q",
+        carrier: Carrier::Fixed(1_176.45e6),
+    },
 ];
 
 static GLONASS_SIGNALS: [SignalSpec; 4] = [
-    SignalSpec { sig_id: 2, code: "1C", carrier: Carrier::GloL1 },
-    SignalSpec { sig_id: 3, code: "1P", carrier: Carrier::GloL1 },
-    SignalSpec { sig_id: 8, code: "2C", carrier: Carrier::GloL2 },
-    SignalSpec { sig_id: 9, code: "2P", carrier: Carrier::GloL2 },
+    SignalSpec {
+        sig_id: 2,
+        code: "1C",
+        carrier: Carrier::GloL1,
+    },
+    SignalSpec {
+        sig_id: 3,
+        code: "1P",
+        carrier: Carrier::GloL1,
+    },
+    SignalSpec {
+        sig_id: 8,
+        code: "2C",
+        carrier: Carrier::GloL2,
+    },
+    SignalSpec {
+        sig_id: 9,
+        code: "2P",
+        carrier: Carrier::GloL2,
+    },
 ];
 
 static GALILEO_SIGNALS: [SignalSpec; 3] = [
-    SignalSpec { sig_id: 2, code: "1C", carrier: Carrier::Fixed(1_575.42e6) },
-    SignalSpec { sig_id: 23, code: "5Q", carrier: Carrier::Fixed(1_176.45e6) },
-    SignalSpec { sig_id: 15, code: "7Q", carrier: Carrier::Fixed(1_207.14e6) },
+    SignalSpec {
+        sig_id: 2,
+        code: "1C",
+        carrier: Carrier::Fixed(1_575.42e6),
+    },
+    SignalSpec {
+        sig_id: 23,
+        code: "5Q",
+        carrier: Carrier::Fixed(1_176.45e6),
+    },
+    SignalSpec {
+        sig_id: 15,
+        code: "7Q",
+        carrier: Carrier::Fixed(1_207.14e6),
+    },
 ];
 
 static BEIDOU_SIGNALS: [SignalSpec; 2] = [
-    SignalSpec { sig_id: 2, code: "2I", carrier: Carrier::Fixed(1_561.098e6) },
-    SignalSpec { sig_id: 14, code: "7I", carrier: Carrier::Fixed(1_207.14e6) },
+    SignalSpec {
+        sig_id: 2,
+        code: "2I",
+        carrier: Carrier::Fixed(1_561.098e6),
+    },
+    SignalSpec {
+        sig_id: 14,
+        code: "7I",
+        carrier: Carrier::Fixed(1_207.14e6),
+    },
 ];
 
 /// Signaux RINEX écrits pour une constellation (vide si elle n'est pas observée).

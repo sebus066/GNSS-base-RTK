@@ -139,7 +139,12 @@ fn apply_nmea(lines: &mut Lines, data: &[u8], status: &Status) {
                 constellation,
                 in_view,
                 snr_avg,
-            } => status.set_satellites(constellation, in_view, snr_avg),
+                sequence,
+                sats,
+            } => {
+                status.set_satellites(constellation, in_view, snr_avg);
+                status.set_sky(constellation, sequence, &sats);
+            }
             Sentence::Other => {}
         }
     }
@@ -147,12 +152,7 @@ fn apply_nmea(lines: &mut Lines, data: &[u8], status: &Status) {
 
 /// Copie une trame vers l'enregistreur (si la trame lui est utile) et vers chaque caster
 /// encore vivant (si son numéro est relayé).
-fn fan_out(
-    frame: &[u8],
-    message: Option<u16>,
-    out: &Outputs<'_>,
-    status: &Status,
-) -> Result<()> {
+fn fan_out(frame: &[u8], message: Option<u16>, out: &Outputs<'_>, status: &Status) -> Result<()> {
     if let Some(recorder) = out.recorder {
         if message.is_some_and(is_rinex_message) {
             if let Err(mpsc::error::TrySendError::Full(_)) = recorder.try_send(frame.to_vec()) {
@@ -306,7 +306,11 @@ mod tests {
         let f1 = rtcm::encode(&[0x3E, 0xD0, 0x00, 0x01]);
         let st = status.clone();
         let task = tokio::spawn(async move {
-            let out = Outputs { casters: &sinks, caster_messages: &[1005], recorder: None };
+            let out = Outputs {
+                casters: &sinks,
+                caster_messages: &[1005],
+                recorder: None,
+            };
             let _ = forward_rtcm(&mut link, &[], &out, &st).await;
         });
         dev.send(f1.clone()).await.unwrap();
@@ -364,7 +368,13 @@ mod tests {
         assert_eq!(rec_rx.recv().await.unwrap(), eph);
         // Premier message reçu par le caster : le 1005, l'éphéméride n'y est jamais passée.
         assert_eq!(caster_rx.recv().await.unwrap(), pos);
-        assert_eq!(status.rinex.frames_dropped.load(std::sync::atomic::Ordering::Relaxed), 0);
+        assert_eq!(
+            status
+                .rinex
+                .frames_dropped
+                .load(std::sync::atomic::Ordering::Relaxed),
+            0
+        );
         task.abort();
     }
 
@@ -384,7 +394,11 @@ mod tests {
         let (tx, _rx) = mpsc::channel::<Vec<u8>>(16);
         let st = status.clone();
         let task = tokio::spawn(async move {
-            let out = Outputs { casters: &[tx], caster_messages: &[1005], recorder: None };
+            let out = Outputs {
+                casters: &[tx],
+                caster_messages: &[1005],
+                recorder: None,
+            };
             let _ = forward_rtcm(&mut link, &[], &out, &st).await;
         });
         // Une trame RTCM entre deux phrases NMEA : le tout doit être bien séparé.

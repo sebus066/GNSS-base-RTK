@@ -493,18 +493,18 @@ mod tests {
         use Part::{SignMagnitude as S, Twos as T};
         let bytes = frame(&[
             T(1020, 12),
-            T(5, 6),      // slot
-            T(12, 5),     // canal : k = 12 − 7 = 5
+            T(5, 6),  // slot
+            T(12, 5), // canal : k = 12 − 7 = 5
             T(0, 1),
             T(0, 1),
-            T(0, 2),      // P1
-            T(10, 5),     // heures
-            T(20, 6),     // minutes
-            T(1, 1),      // demi-minutes → +30 s
-            T(0, 3),      // Bn
-            T(0, 1),      // P2
-            T(40, 7),     // tb (quarts d'heure)
-            S(1000, 24),  // vitesse x
+            T(0, 2),          // P1
+            T(10, 5),         // heures
+            T(20, 6),         // minutes
+            T(1, 1),          // demi-minutes → +30 s
+            T(0, 3),          // Bn
+            T(0, 1),          // P2
+            T(40, 7),         // tb (quarts d'heure)
+            S(1000, 24),      // vitesse x
             S(2_000_000, 27), // position x
             S(0, 5),
             S(-1000, 24),
@@ -513,13 +513,13 @@ mod tests {
             S(0, 24),
             S(-4_000_000, 27), // position z
             S(0, 5),
-            T(0, 1),      // P3
-            S(0, 11),     // gamma
+            T(0, 1),  // P3
+            S(0, 11), // gamma
             T(0, 2),
             T(0, 1),
-            S(5, 22),     // tau_n
-            S(0, 5),      // delta tau_n
-            T(3, 5),      // E_n
+            S(5, 22), // tau_n
+            S(0, 5),  // delta tau_n
+            T(3, 5),  // E_n
         ]);
         let Ephemeris::Glonass(g) = decode(payload(&bytes)).unwrap() else {
             panic!("éphéméride GLONASS attendue");

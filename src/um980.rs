@@ -223,7 +223,10 @@ mod tests {
         };
         let cmds = configuration_commands(&receiver, &base, &RtcmConfig::default(), true);
         // Les MSM figurent déjà dans la liste par défaut : pas de doublon.
-        assert_eq!(cmds.iter().filter(|c| c.starts_with("RTCM1077 ")).count(), 1);
+        assert_eq!(
+            cmds.iter().filter(|c| c.starts_with("RTCM1077 ")).count(),
+            1
+        );
         assert!(cmds.contains(&"RTCM1019 COM2 30".to_string()));
         assert!(cmds.contains(&"RTCM1046 COM2 30".to_string()));
         assert!(cmds.contains(&"RTCM1005 COM2 1".to_string()));

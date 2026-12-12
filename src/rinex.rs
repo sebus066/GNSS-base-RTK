@@ -147,22 +147,28 @@ pub fn obs_header(
 ) -> String {
     let mut out = String::new();
     out += &header_line(
-        &format!("{:>9}{:11}{:<20}{:<20}", VERSION, "", "OBSERVATION DATA", "M (MIXED)"),
+        &format!(
+            "{:>9}{:11}{:<20}{:<20}",
+            VERSION, "", "OBSERVATION DATA", "M (MIXED)"
+        ),
         "RINEX VERSION / TYPE",
     );
     out += &program_line(now_gps_ms);
     out += &header_line(&station.marker, "MARKER NAME");
-    out += &header_line(&format!("{:<20}{:<40}", "UNKNOWN", "UNKNOWN"), "OBSERVER / AGENCY");
+    out += &header_line(
+        &format!("{:<20}{:<40}", "UNKNOWN", "UNKNOWN"),
+        "OBSERVER / AGENCY",
+    );
     out += &header_line(
         &format!("{:<20}{:<20}{:<20}", "UNKNOWN", station.receiver, "UNKNOWN"),
         "REC # / TYPE / VERS",
     );
-    out += &header_line(&format!("{:<20}{:<20}", "UNKNOWN", station.antenna), "ANT # / TYPE");
+    out += &header_line(
+        &format!("{:<20}{:<20}", "UNKNOWN", station.antenna),
+        "ANT # / TYPE",
+    );
     if let Some([x, y, z]) = station.approx_xyz {
-        out += &header_line(
-            &format!("{x:14.4}{y:14.4}{z:14.4}"),
-            "APPROX POSITION XYZ",
-        );
+        out += &header_line(&format!("{x:14.4}{y:14.4}{z:14.4}"), "APPROX POSITION XYZ");
     }
     for constellation in Constellation::OBSERVED {
         out += &sys_lines(constellation);
@@ -172,14 +178,7 @@ pub fn obs_header(
     out += &header_line(
         &format!(
             "{:6}{:6}{:6}{:6}{:6}{:13.7}{:5}{:3}",
-            first.year,
-            first.month,
-            first.day,
-            first.hour,
-            first.minute,
-            first.second,
-            "",
-            "GPS"
+            first.year, first.month, first.day, first.hour, first.minute, first.second, "", "GPS"
         ),
         "TIME OF FIRST OBS",
     );
@@ -201,7 +200,10 @@ fn sys_lines(constellation: Constellation) -> String {
         } else {
             " ".repeat(6)
         };
-        out += &header_line(&format!("{prefix} {}", chunk.join(" ")), "SYS / # / OBS TYPES");
+        out += &header_line(
+            &format!("{prefix} {}", chunk.join(" ")),
+            "SYS / # / OBS TYPES",
+        );
     }
     out
 }
@@ -210,7 +212,10 @@ fn sys_lines(constellation: Constellation) -> String {
 pub fn nav_header(now_gps_ms: i64) -> String {
     let mut out = String::new();
     out += &header_line(
-        &format!("{:>9}{:11}{:<20}{:<20}", VERSION, "", "N: GNSS NAV DATA", "M: MIXED"),
+        &format!(
+            "{:>9}{:11}{:<20}{:<20}",
+            VERSION, "", "N: GNSS NAV DATA", "M: MIXED"
+        ),
         "RINEX VERSION / TYPE",
     );
     out += &program_line(now_gps_ms);
@@ -229,7 +234,13 @@ pub fn epoch_record(gps_ms: i64, sats: &[ObsSat]) -> String {
     let c = calendar_at(gps_ms, 0);
     let mut out = format!(
         "> {:4} {:02} {:02} {:02} {:02}{:11.7}  0{:3}\n",
-        c.year, c.month, c.day, c.hour, c.minute, c.second, written.len()
+        c.year,
+        c.month,
+        c.day,
+        c.hour,
+        c.minute,
+        c.second,
+        written.len()
     );
     for sat in written {
         let values = sat_values(sat);
@@ -374,7 +385,12 @@ fn kepler_record(k: &Kepler, now_gps_ms: i64) -> String {
             [k.toe_s, k.cic, k.omega0, k.cis],
             [k.i0, k.crc, k.omega, k.omega_dot],
             [k.idot, 0.0, week as f64, 0.0],
-            [f64::from(k.accuracy), f64::from(k.health), k.tgd1, f64::from(k.iodc)],
+            [
+                f64::from(k.accuracy),
+                f64::from(k.health),
+                k.tgd1,
+                f64::from(k.iodc),
+            ],
             [k.toc_s, 0.0, 0.0, 0.0],
         ],
     };
@@ -442,7 +458,9 @@ mod tests {
     use super::*;
     use crate::ephemeris::test_support::{frame, Part};
     use crate::ephemeris::{self};
-    use crate::gnss_time::{calendar_of_unix_ms, gps_ms_from_unix_ms, midnight_unix_ms, MS_PER_DAY};
+    use crate::gnss_time::{
+        calendar_of_unix_ms, gps_ms_from_unix_ms, midnight_unix_ms, MS_PER_DAY,
+    };
 
     fn station() -> Station {
         Station {
@@ -481,9 +499,16 @@ mod tests {
         assert!(version.starts_with("     3.04           OBSERVATION DATA    M (MIXED)"));
         assert!(version.ends_with("RINEX VERSION / TYPE"));
         assert_eq!(version.len(), 80);
-        assert!(header.lines().any(|l| l.starts_with("BASE") && l.trim_end().ends_with("MARKER NAME")));
-        assert!(header.lines().any(|l| l.trim_end().ends_with("APPROX POSITION XYZ")));
-        assert_eq!(header.lines().last(), Some(&format!("{:<60}{:<20}", "", "END OF HEADER")[..]));
+        assert!(header
+            .lines()
+            .any(|l| l.starts_with("BASE") && l.trim_end().ends_with("MARKER NAME")));
+        assert!(header
+            .lines()
+            .any(|l| l.trim_end().ends_with("APPROX POSITION XYZ")));
+        assert_eq!(
+            header.lines().last(),
+            Some(&format!("{:<60}{:<20}", "", "END OF HEADER")[..])
+        );
     }
 
     #[test]
@@ -493,7 +518,10 @@ mod tests {
             .lines()
             .find(|l| l.starts_with("G   12 "))
             .expect("ligne GPS");
-        assert!(gps.contains("C1C L1C S1C C2C L2C S2C C2W L2W S2W C5Q L5Q S5Q"), "{gps}");
+        assert!(
+            gps.contains("C1C L1C S1C C2C L2C S2C C2W L2W S2W C5Q L5Q S5Q"),
+            "{gps}"
+        );
         assert!(header.lines().any(|l| l.starts_with("E    9 ")));
         assert!(header.lines().any(|l| l.starts_with("C    6 ")));
         // GPS : 12 types, donc une seule ligne ; GLONASS : 12 types aussi.
@@ -535,7 +563,10 @@ mod tests {
         let mut lines = text.lines();
         let time = lines.next().unwrap();
         // GPS = UTC + 18 s : 10 h 00 min 18 s.
-        assert!(time.starts_with("> 2026 12 12 10 00 18.0000000  0  1"), "{time}");
+        assert!(
+            time.starts_with("> 2026 12 12 10 00 18.0000000  0  1"),
+            "{time}"
+        );
         let sat = lines.next().unwrap();
         assert!(sat.starts_with("G05"));
         // Premier champ : pseudo-distance F14.3 ; puis LLI sur la phase.
@@ -573,7 +604,11 @@ mod tests {
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines.len(), 8);
         // La trame de test porte une éphéméride datée du 21 octobre 2018.
-        assert!(lines[0].starts_with("G07 2018 10 21 08 53 20"), "{}", lines[0]);
+        assert!(
+            lines[0].starts_with("G07 2018 10 21 08 53 20"),
+            "{}",
+            lines[0]
+        );
         assert_eq!(lines[0].len(), 23 + 3 * 19);
         for line in &lines[1..] {
             assert!(line.starts_with("   "));
@@ -604,7 +639,11 @@ mod tests {
         let text = nav_record(&Ephemeris::Glonass(g), gps);
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines.len(), 4);
-        assert!(lines[0].starts_with("R05 2026 12 12 07 00 00"), "{}", lines[0]);
+        assert!(
+            lines[0].starts_with("R05 2026 12 12 07 00 00"),
+            "{}",
+            lines[0]
+        );
         assert!(lines[0].contains("-1.000000000000D-05"));
     }
 

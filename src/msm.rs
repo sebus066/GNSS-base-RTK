@@ -14,7 +14,9 @@ use anyhow::{bail, Context, Result};
 
 use crate::bits::BitReader;
 use crate::gnss::{Constellation, METRES_PER_MS};
-use crate::gnss_time::{nearest_gps_ms_of_day, GLONASS_AHEAD_OF_UTC_MS, GPS_MINUS_BDT_MS, GPS_MINUS_UTC_MS};
+use crate::gnss_time::{
+    nearest_gps_ms_of_day, GLONASS_AHEAD_OF_UTC_MS, GPS_MINUS_BDT_MS, GPS_MINUS_UTC_MS,
+};
 
 /// Pseudo-distance fine absente.
 const INVALID_FINE_PR: i64 = -524_288;
@@ -369,7 +371,9 @@ mod tests {
         assert_eq!(obs.sats[1].prn, 5);
         assert_eq!(obs.sats[1].signals.len(), 1);
         let pr = obs.sats[1].signals[0].pseudorange_m.unwrap();
-        assert!((pr - (80.0 * METRES_PER_MS + 300.0 * 2f64.powi(-29) * METRES_PER_MS)).abs() < 1e-6);
+        assert!(
+            (pr - (80.0 * METRES_PER_MS + 300.0 * 2f64.powi(-29) * METRES_PER_MS)).abs() < 1e-6
+        );
     }
 
     #[test]

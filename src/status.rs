@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use serde::Serialize;
 
-use crate::nmea::Gga;
+use crate::nmea::{self, Gga};
 
 #[derive(Debug)]
 pub struct Status {
@@ -64,6 +64,17 @@ struct Details {
     messages: BTreeMap<u16, u64>,
     position: Option<Gga>,
     satellites: BTreeMap<String, SatInfo>,
+    sky: BTreeMap<&'static str, Vec<SkySat>>,
+}
+
+/// Un satellite du radar : constellation, numéro, élévation et azimut (degrés), signal (dB-Hz).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct SkySat {
+    pub constellation: &'static str,
+    pub prn: u32,
+    pub elevation: Option<u32>,
+    pub azimuth: Option<u32>,
+    pub snr: Option<u32>,
 }
 
 /// Satellites vus par une constellation (dernier message GSV).
@@ -84,6 +95,7 @@ pub struct Snapshot {
     pub last_error: Option<String>,
     pub position: Option<Gga>,
     pub satellites: BTreeMap<String, SatInfo>,
+    pub sky: Vec<SkySat>,
     pub casters: Vec<CasterSnapshot>,
     pub rinex: RinexSnapshot,
 }
@@ -171,6 +183,23 @@ impl Status {
             .insert(constellation.to_string(), SatInfo { in_view, snr_avg });
     }
 
+    /// Détail des satellites d'une constellation. Le premier message de la série (`sequence` 1)
+    /// remplace la liste précédente ; les suivants le complètent.
+    pub fn set_sky(&self, constellation: &'static str, sequence: u32, sats: &[nmea::SatView]) {
+        let mut details = self.details();
+        let entry = details.sky.entry(constellation).or_default();
+        if sequence <= 1 {
+            entry.clear();
+        }
+        entry.extend(sats.iter().map(|s| SkySat {
+            constellation,
+            prn: s.prn,
+            elevation: s.elevation,
+            azimuth: s.azimuth,
+            snr: s.snr,
+        }));
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         let details = self.details();
         Snapshot {
@@ -183,6 +212,7 @@ impl Status {
             last_error: details.last_error.clone(),
             position: details.position.clone(),
             satellites: details.satellites.clone(),
+            sky: details.sky.values().flatten().cloned().collect(),
             casters: self.casters.iter().map(|c| c.snapshot()).collect(),
             rinex: self.rinex_snapshot(),
         }
@@ -313,5 +343,24 @@ mod tests {
                 snr_avg: Some(42.0)
             })
         );
+    }
+
+    #[test]
+    fn sky_list_is_replaced_by_each_first_sentence() {
+        let s = status();
+        let sat = |prn| nmea::SatView {
+            prn,
+            elevation: Some(30),
+            azimuth: Some(90),
+            snr: Some(40),
+        };
+        s.set_sky("GPS", 1, &[sat(1), sat(2)]);
+        s.set_sky("GPS", 2, &[sat(3)]);
+        assert_eq!(s.snapshot().sky.len(), 3);
+        s.set_sky("GPS", 1, &[sat(9)]);
+        let sky = s.snapshot().sky;
+        assert_eq!(sky.len(), 1);
+        assert_eq!(sky[0].prn, 9);
+        assert_eq!(sky[0].constellation, "GPS");
     }
 }

@@ -116,12 +116,8 @@ async fn supervise(
     recorder: Option<&mpsc::Sender<Vec<u8>>>,
     status: &Status,
 ) {
-    let commands = um980::configuration_commands(
-        &cfg.receiver,
-        &cfg.base,
-        &cfg.rtcm,
-        cfg.rinex.enabled,
-    );
+    let commands =
+        um980::configuration_commands(&cfg.receiver, &cfg.base, &cfg.rtcm, cfg.rinex.enabled);
     let nmea_commands = um980::nmea_commands(&cfg.receiver);
     let ack_timeout = Duration::from_millis(cfg.receiver.command_timeout_ms);
     loop {

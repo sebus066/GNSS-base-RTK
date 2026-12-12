@@ -182,6 +182,12 @@ des commandes avant de l'ajouter.
 
 ## Satellites et position
 
+La page d'état affiche un radar de ciel (zénith au centre, horizon sur le bord, nord en haut), la liste
+des satellites avec élévation, azimut et signal, et une carte OpenStreetMap avec la position et sa trace.
+La carte demande un accès Internet à l'ordinateur qui affiche la page (Leaflet et les tuiles viennent
+d'Internet) ; sans Internet, les coordonnées sont affichées à la place.
+
+
 La passerelle demande au récepteur les phrases NMEA listées dans `nmea_messages`, sur le port RTCM.
 La page affiche la position, le type de fix, les satellites utilisés, le HDOP, et par constellation
 le nombre de satellites en vue et le SNR moyen.

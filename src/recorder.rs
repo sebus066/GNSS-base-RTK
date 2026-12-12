@@ -136,7 +136,10 @@ impl Recorder {
     }
 
     fn decode_error(&mut self, message: u16, error: &anyhow::Error) {
-        self.status.rinex.decode_errors.fetch_add(1, Ordering::Relaxed);
+        self.status
+            .rinex
+            .decode_errors
+            .fetch_add(1, Ordering::Relaxed);
         warn!(message, error = %error, "message RTCM non décodé pour le RINEX");
     }
 
@@ -175,8 +178,15 @@ impl Recorder {
                     continue;
                 };
                 let spec = &specs[index];
-                let lli = self.lli(constellation, sat.prn, sig.sig_id, sig.lock_ms, sig.half_cycle);
-                let phase_cycles = match (sig.phase_range_m, carrier_hz(spec.carrier, glo_channel)) {
+                let lli = self.lli(
+                    constellation,
+                    sat.prn,
+                    sig.sig_id,
+                    sig.lock_ms,
+                    sig.half_cycle,
+                );
+                let phase_cycles = match (sig.phase_range_m, carrier_hz(spec.carrier, glo_channel))
+                {
                     (Some(metres), Some(hz)) => Some(metres * hz / SPEED_OF_LIGHT),
                     _ => None,
                 };
@@ -198,7 +208,14 @@ impl Recorder {
 
     /// Indicateur LLI : bit 0 = perte de verrou (le compteur est reparti à zéro),
     /// bit 1 = demi-cycle ambigu. Premier passage d'un signal : pas de perte signalée.
-    fn lli(&mut self, constellation: Constellation, prn: u8, sig_id: u8, lock_ms: u64, half: bool) -> u8 {
+    fn lli(
+        &mut self,
+        constellation: Constellation,
+        prn: u8,
+        sig_id: u8,
+        lock_ms: u64,
+        half: bool,
+    ) -> u8 {
         let key = (constellation.letter(), prn, sig_id);
         let mut flags = 0u8;
         if let Some(previous) = self.locks.insert(key, lock_ms) {
@@ -241,7 +258,10 @@ impl Recorder {
         })();
         match result {
             Ok(true) => {
-                self.status.rinex.ephemerides_written.fetch_add(1, Ordering::Relaxed);
+                self.status
+                    .rinex
+                    .ephemerides_written
+                    .fetch_add(1, Ordering::Relaxed);
             }
             Ok(false) => {}
             Err(e) => self.write_error(&e),
@@ -258,7 +278,10 @@ impl Recorder {
         }
         match self.write_epoch(&pending) {
             Ok(()) => {
-                self.status.rinex.epochs_written.fetch_add(1, Ordering::Relaxed);
+                self.status
+                    .rinex
+                    .epochs_written
+                    .fetch_add(1, Ordering::Relaxed);
             }
             Err(e) => self.write_error(&e),
         }
@@ -293,7 +316,13 @@ impl Recorder {
         first_gps_ms: i64,
     ) -> Result<(String, BufWriter<File>)> {
         let start = calendar_of_unix_ms(period_start_unix_ms(period, i64::from(self.period_days)));
-        let name = rinex::file_name(&self.station, &start, self.period_days, self.interval_s, kind);
+        let name = rinex::file_name(
+            &self.station,
+            &start,
+            self.period_days,
+            self.interval_s,
+            kind,
+        );
         let path = self.dir.join(&name);
         fs::create_dir_all(&self.dir)
             .with_context(|| format!("création du dossier {}", self.dir.display()))?;
@@ -307,12 +336,9 @@ impl Recorder {
         if !has_content {
             let now = now_gps_ms();
             let header = match kind {
-                FileKind::Observation => rinex::obs_header(
-                    &self.station,
-                    f64::from(self.interval_s),
-                    first_gps_ms,
-                    now,
-                ),
+                FileKind::Observation => {
+                    rinex::obs_header(&self.station, f64::from(self.interval_s), first_gps_ms, now)
+                }
                 FileKind::Navigation => rinex::nav_header(now),
             };
             writer.write_all(header.as_bytes())?;
@@ -337,7 +363,10 @@ impl Recorder {
     }
 
     fn write_error(&self, error: &anyhow::Error) {
-        self.status.rinex.write_errors.fetch_add(1, Ordering::Relaxed);
+        self.status
+            .rinex
+            .write_errors
+            .fetch_add(1, Ordering::Relaxed);
         let text = format!("{error:#}");
         self.status.set_rinex_error(text.clone());
         warn!(error = %text, "écriture RINEX impossible");
@@ -369,8 +398,8 @@ fn now_gps_ms() -> i64 {
 mod tests {
     use super::*;
     use crate::gnss_time::{midnight_unix_ms, MS_PER_WEEK};
-    use std::path::Path;
     use crate::msm::test_support::{msm7_frame, TestCell, TestSat};
+    use std::path::Path;
 
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("rtkbase-rinex-{}-{name}", std::process::id()));
@@ -454,7 +483,9 @@ password = "x"
         let text = fs::read_to_string(dir.join(&names[0])).unwrap();
         assert!(text.starts_with("     3.04"), "{text}");
         assert!(text.contains("OBSERVATION DATA"));
-        assert!(text.lines().any(|l| l.starts_with("BASE") && l.trim_end().ends_with("MARKER NAME")));
+        assert!(text
+            .lines()
+            .any(|l| l.starts_with("BASE") && l.trim_end().ends_with("MARKER NAME")));
         assert!(text.contains("TIME OF FIRST OBS"));
         assert_eq!(text.matches("END OF HEADER").count(), 1);
         let epochs: Vec<&str> = text.lines().filter(|l| l.starts_with('>')).collect();

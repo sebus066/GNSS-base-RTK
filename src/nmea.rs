@@ -21,13 +21,25 @@ pub struct Gga {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Sentence {
     Gga(Gga),
-    /// Satellites en vue pour une constellation, et SNR moyen du dernier message GSV.
+    /// Satellites en vue pour une constellation, SNR moyen et détail de chaque satellite
+    /// du message GSV (`sequence` : numéro du message dans la série, à partir de 1).
     Gsv {
         constellation: &'static str,
         in_view: u32,
         snr_avg: Option<f64>,
+        sequence: u32,
+        sats: Vec<SatView>,
     },
     Other,
+}
+
+/// Un satellite tel que décrit par une phrase GSV.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SatView {
+    pub prn: u32,
+    pub elevation: Option<u32>,
+    pub azimuth: Option<u32>,
+    pub snr: Option<u32>,
 }
 
 /// OU exclusif de tous les octets entre `$` et `*`.
@@ -90,10 +102,26 @@ fn parse_gsv(body: &str, f: &[&str]) -> Option<Sentence> {
         .filter_map(|group| group.get(3)?.parse::<f64>().ok())
         .collect();
     let snr_avg = (!snrs.is_empty()).then(|| snrs.iter().sum::<f64>() / snrs.len() as f64);
+    let sequence: u32 = f[2].parse().ok()?;
+    let sats = f[4..]
+        .chunks(4)
+        .filter_map(|g| {
+            let prn = g.first()?.parse().ok()?;
+            let field = |i: usize| g.get(i).and_then(|v| v.parse::<u32>().ok());
+            Some(SatView {
+                prn,
+                elevation: field(1),
+                azimuth: field(2),
+                snr: field(3),
+            })
+        })
+        .collect();
     Some(Sentence::Gsv {
         constellation: constellation(body.get(..2)?),
         in_view,
         snr_avg,
+        sequence,
+        sats,
     })
 }
 
@@ -192,7 +220,20 @@ mod tests {
                 constellation,
                 in_view,
                 snr_avg,
+                sequence,
+                sats,
             } => {
+                assert_eq!(sequence, 2 - 1);
+                assert_eq!(sats.len(), 4);
+                assert_eq!(
+                    sats[1],
+                    SatView {
+                        prn: 2,
+                        elevation: Some(17),
+                        azimuth: Some(308),
+                        snr: Some(41)
+                    }
+                );
                 assert_eq!(constellation, "GPS");
                 assert_eq!(in_view, 8);
                 assert!((snr_avg.unwrap() - 42.75).abs() < 1e-9);
@@ -204,7 +245,22 @@ mod tests {
             Sentence::Gsv {
                 constellation: "BeiDou",
                 in_view: 2,
-                snr_avg: Some(35.0)
+                snr_avg: Some(35.0),
+                sequence: 1,
+                sats: vec![
+                    SatView {
+                        prn: 1,
+                        elevation: Some(10),
+                        azimuth: Some(20),
+                        snr: None
+                    },
+                    SatView {
+                        prn: 2,
+                        elevation: Some(20),
+                        azimuth: Some(100),
+                        snr: Some(35)
+                    },
+                ],
             }
         );
     }

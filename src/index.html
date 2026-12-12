@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RTKbase-rs</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
   body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 42rem; padding: 0 1rem; color: #1d1d1f; background: #f5f5f7; }
   h1 { font-size: 1.4rem; margin: 0; }
@@ -16,15 +17,107 @@
   .ko { color: #b42318; font-weight: 600; }
   .warn { color: #9a6700; font-weight: 600; }
   .mono { font-family: ui-monospace, monospace; font-size: .9em; word-break: break-all; }
+  .panels { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 14px; margin-bottom: 14px; }
+  .panel { background: #fff; border: 1px solid #d2d2d7; border-radius: 8px; padding: .8rem; }
+  .panel h2 { font-size: .95rem; margin: 0 0 .5rem; color: #515154; }
+  #sky svg { width: 100%; height: auto; display: block; }
+  #map { height: 320px; border-radius: 6px; }
+  .legend { font-size: .8rem; color: #515154; margin-top: .4rem; display: flex; flex-wrap: wrap; gap: .5rem .9rem; }
+  .legend i { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; margin-right: .3rem; vertical-align: middle; }
+  .satlist { margin-top: 14px; }
+  @media (max-width: 720px) { .panels { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <h1>RTKbase-rs</h1>
 <p class="sub" id="updated">Chargement…</p>
+<div class="panels">
+  <div class="panel" id="sky-panel"><h2>Satellites reçus (radar)</h2><div id="sky"></div>
+    <div class="legend" id="legend"></div></div>
+  <div class="panel"><h2>Position de la base</h2><div id="map"></div>
+    <p class="sub" id="map-note"></p></div>
+</div>
 <table><tbody id="rows"></tbody></table>
+<div class="panel satlist"><h2>Satellites (détail)</h2>
+  <table><tbody id="satrows"></tbody></table></div>
 <p class="sub"><a href="/config">Configuration (mot de passe requis)</a></p>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
   const rows = document.getElementById('rows');
+  const satrows = document.getElementById('satrows');
+  const COLORS = { GPS: '#0b7285', GLONASS: '#b45309', Galileo: '#6d28d9', BeiDou: '#be123c' };
+  const colorOf = (c) => COLORS[c] || '#6b7280';
+  let map = null, marker = null, trail = null;
+  const track = [];
+
+  function svgEl(tag, attrs, text) {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+
+  // Radar : centre = zénith (élévation 90°), bord = horizon, nord en haut.
+  function drawSky(sky) {
+    const box = document.getElementById('sky');
+    const R = 130, C = 150;
+    const svg = svgEl('svg', { viewBox: '0 0 300 300' });
+    svg.append(svgEl('circle', { cx: C, cy: C, r: R, fill: '#f8fafc', stroke: '#cbd5e1' }));
+    for (const el of [30, 60]) svg.append(svgEl('circle', { cx: C, cy: C, r: R * (90 - el) / 90, fill: 'none', stroke: '#e2e8f0', 'stroke-dasharray': '3 3' }));
+    svg.append(svgEl('line', { x1: C, y1: C - R, x2: C, y2: C + R, stroke: '#e2e8f0' }));
+    svg.append(svgEl('line', { x1: C - R, y1: C, x2: C + R, y2: C, stroke: '#e2e8f0' }));
+    svg.append(svgEl('text', { x: C, y: C - R - 6, 'text-anchor': 'middle', 'font-size': 12, fill: '#475569' }, 'N'));
+    svg.append(svgEl('text', { x: C + R + 12, y: C + 4, 'text-anchor': 'middle', 'font-size': 12, fill: '#475569' }, 'E'));
+    svg.append(svgEl('text', { x: C, y: C + R + 16, 'text-anchor': 'middle', 'font-size': 12, fill: '#475569' }, 'S'));
+    svg.append(svgEl('text', { x: C - R - 12, y: C + 4, 'text-anchor': 'middle', 'font-size': 12, fill: '#475569' }, 'O'));
+    const used = new Set();
+    for (const sat of sky) {
+      if (sat.elevation == null || sat.azimuth == null) continue;
+      used.add(sat.constellation);
+      const r = R * (90 - sat.elevation) / 90;
+      const a = sat.azimuth * Math.PI / 180;
+      const x = C + r * Math.sin(a), y = C - r * Math.cos(a);
+      const g = svgEl('g', {});
+      g.append(svgEl('title', {}, `${sat.constellation} ${sat.prn} · élév. ${sat.elevation}° · azimut ${sat.azimuth}° · ${sat.snr ?? '–'} dB-Hz`));
+      g.append(svgEl('circle', { cx: x, cy: y, r: 7, fill: sat.snr == null ? '#e2e8f0' : colorOf(sat.constellation), stroke: '#fff', 'stroke-width': 1.5, opacity: sat.snr == null ? 0.7 : 1 }));
+      g.append(svgEl('text', { x, y: y + 3.5, 'text-anchor': 'middle', 'font-size': 8, fill: '#fff', 'font-weight': 700 }, sat.prn));
+      svg.append(g);
+    }
+    box.replaceChildren(svg);
+    document.getElementById('legend').replaceChildren(...[...used].map((c) => {
+      const span = document.createElement('span');
+      const dot = document.createElement('i'); dot.style.background = colorOf(c);
+      span.append(dot, c);
+      return span;
+    }));
+    if (!used.size) box.insertAdjacentText('beforeend', 'Aucun satellite avec élévation et azimut reçu.');
+  }
+
+  function drawMap(p) {
+    const note = document.getElementById('map-note');
+    if (!p || p.lat === null) { note.textContent = 'Pas encore de position.'; return; }
+    if (!window.L) { note.textContent = `Carte indisponible hors Internet : ${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`; return; }
+    note.textContent = '';
+    if (!map) {
+      map = L.map('map').setView([p.lat, p.lon], 18);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+      marker = L.circleMarker([p.lat, p.lon], { radius: 7, color: '#0b7285', fillOpacity: 0.9 }).addTo(map);
+      trail = L.polyline([], { color: '#0b7285', weight: 2, opacity: 0.5 }).addTo(map);
+    }
+    const ll = [p.lat, p.lon];
+    marker.setLatLng(ll);
+    track.push(ll);
+    if (track.length > 300) track.shift();
+    trail.setLatLngs(track);
+    map.panTo(ll, { animate: false });
+  }
+
+  function drawSatRows(sky) {
+    const sorted = [...sky].sort((a, b) => (b.snr ?? -1) - (a.snr ?? -1));
+    const head = row('Constellation · PRN', 'élévation · azimut · signal');
+    satrows.replaceChildren(head, ...sorted.map((s) => row(`${s.constellation} ${s.prn}`,
+      `${s.elevation ?? '–'}° · ${s.azimuth ?? '–'}° · ${s.snr ?? '–'} dB-Hz`)));
+  }
   const updated = document.getElementById('updated');
 
   function fmtUptime(s) {
@@ -44,6 +137,9 @@
   }
 
   function render(s) {
+    drawSky(s.sky || []);
+    drawSatRows(s.sky || []);
+    drawMap(s.position);
     const msgs = Object.entries(s.messages).map(([k, v]) => k + ' : ' + v).join(' · ');
     const out = [
       row('Port série', s.serial_open ? 'ouvert' : 'fermé', s.serial_open ? 'ok' : 'ko'),

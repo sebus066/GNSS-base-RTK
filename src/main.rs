@@ -1,16 +1,20 @@
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
+use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tracing::{error, info};
 
 use rtkbase_rs::config::Config;
 use rtkbase_rs::ntrip::{self, Backoff};
-use rtkbase_rs::{receiver, serial, um980};
+use rtkbase_rs::status::Status;
+use rtkbase_rs::{receiver, serial, um980, web};
 
 const DEFAULT_CONFIG: &str = "rtkbase.toml";
 const RETRY_SERIAL: Duration = Duration::from_secs(5);
-/// File d'attente entre le port série et l'envoi NTRIP (≈ 170 s de RTCM à 6 messages/s).
+/// File d'attente par caster (≈ 170 s de RTCM à 6 messages/s).
 const QUEUE_FRAMES: usize = 1024;
 
 #[tokio::main]
@@ -21,37 +25,81 @@ async fn main() -> Result<()> {
         .nth(1)
         .unwrap_or_else(|| DEFAULT_CONFIG.to_string());
     let cfg = Config::load(&path)?;
-    info!(config = %path, "configuration chargée");
+    info!(config = %path, casters = cfg.ntrip.len(), "configuration chargée");
 
-    let (frames_tx, frames_rx) = mpsc::channel::<Vec<u8>>(QUEUE_FRAMES);
-    let uploader = tokio::spawn(ntrip::run(cfg.ntrip.clone(), frames_rx, Backoff::default()));
+    let labels: Vec<(String, String)> = cfg
+        .ntrip
+        .iter()
+        .map(|n| {
+            (
+                format!("{}:{}", n.host, n.port),
+                n.mountpoint.trim_start_matches('/').to_string(),
+            )
+        })
+        .collect();
+    let status = Arc::new(Status::new(&labels));
+
+    if let Some(web_cfg) = &cfg.status {
+        let listener = TcpListener::bind(&web_cfg.listen)
+            .await
+            .with_context(|| format!("ouverture de la page d'état sur {}", web_cfg.listen))?;
+        info!(listen = %web_cfg.listen, "page d'état disponible");
+        let st = status.clone();
+        tokio::spawn(async move {
+            if let Err(err) = web::serve(listener, st).await {
+                error!(error = %err, "page d'état arrêtée");
+            }
+        });
+    }
+
+    // Un envoyeur NTRIP par caster, chacun avec sa file et ses compteurs.
+    let mut sinks = Vec::with_capacity(cfg.ntrip.len());
+    let mut uploaders = Vec::with_capacity(cfg.ntrip.len());
+    for (caster, caster_status) in cfg.ntrip.iter().zip(&status.casters) {
+        let (tx, rx) = mpsc::channel::<Vec<u8>>(QUEUE_FRAMES);
+        sinks.push(tx);
+        uploaders.push(tokio::spawn(ntrip::run(
+            caster.clone(),
+            rx,
+            Backoff::default(),
+            caster_status.clone(),
+        )));
+    }
 
     tokio::select! {
-        () = supervise(&cfg, frames_tx) => {}
+        () = supervise(&cfg, &sinks, &status) => {}
         res = tokio::signal::ctrl_c() => {
             res?;
             info!("arrêt demandé");
         }
     }
-    uploader.abort();
+    for uploader in &uploaders {
+        uploader.abort();
+    }
     Ok(())
 }
 
-/// Ouvre le port, configure le récepteur, relaie le RTCM ; recommence après une panne.
-async fn supervise(cfg: &Config, frames: mpsc::Sender<Vec<u8>>) {
+/// Ouvre le port, configure le récepteur, diffuse le RTCM ; recommence après une panne.
+async fn supervise(cfg: &Config, sinks: &[mpsc::Sender<Vec<u8>>], status: &Status) {
     let commands = um980::configuration_commands(&cfg.receiver, &cfg.base, &cfg.rtcm);
     let ack_timeout = Duration::from_millis(cfg.receiver.command_timeout_ms);
     loop {
         let outcome = async {
             let mut link = serial::open(&cfg.receiver)?;
+            status.serial_open.store(true, Ordering::Relaxed);
             let leftover = receiver::configure(&mut link, &commands, ack_timeout).await?;
-            info!("récepteur configuré en base, relais RTCM actif");
-            receiver::forward_rtcm(&mut link, &leftover, &frames).await
+            status.configured.store(true, Ordering::Relaxed);
+            info!("récepteur configuré en base, diffusion RTCM active");
+            receiver::forward_rtcm(&mut link, &leftover, sinks, status).await
         }
         .await;
         if let Err(err) = outcome {
-            error!(error = %format!("{err:#}"), "liaison récepteur interrompue");
+            let text = format!("{err:#}");
+            error!(error = %text, "liaison récepteur interrompue");
+            status.set_error(format!("récepteur : {text}"));
         }
+        status.serial_open.store(false, Ordering::Relaxed);
+        status.configured.store(false, Ordering::Relaxed);
         tokio::time::sleep(RETRY_SERIAL).await;
     }
 }

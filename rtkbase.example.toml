@@ -24,10 +24,23 @@ vertical_accuracy_m = 2.5
 messages = [1005, 1033, 1077, 1087, 1097, 1127]   # 1005, 1033, MSM7 GPS/GLONASS/Galileo/BeiDou
 period_s = 1
 
-[ntrip]
+[status]                     # page d'état HTTP (optionnelle, lecture seule)
+listen = "0.0.0.0:8080"
+
+# Un bloc [[ntrip]] par caster : de 1 à 3. Le même RTCM part vers chacun.
+[[ntrip]]
 host = "192.168.1.4"         # RTKcast
 port = 2102
 mountpoint = "BASE"
 password = "change-me"       # mot de passe de la source (base)
 username = ""                # utilisé seulement en v2
 protocol = "v1"              # "v1" = SOURCE, "v2" = POST
+
+# Deuxième caster (exemple) : même RTCM, autre point de montage, autre protocole.
+# [[ntrip]]
+# host = "10.0.0.2"
+# port = 2101
+# mountpoint = "BASE2"
+# password = "change-me-2"
+# protocol = "v2"
+# username = "base2"

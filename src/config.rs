@@ -12,7 +12,23 @@ pub struct Config {
     pub base: BaseMode,
     #[serde(default)]
     pub rtcm: RtcmConfig,
-    pub ntrip: NtripConfig,
+    /// Un bloc `[[ntrip]]` par caster : de 1 à `MAX_CASTERS`.
+    pub ntrip: Vec<NtripConfig>,
+    /// Page d'état HTTP (optionnelle) : absente = pas de serveur web.
+    #[serde(default)]
+    pub status: Option<StatusConfig>,
+}
+
+/// Nombre maximal de casters diffusés en parallèle.
+pub const MAX_CASTERS: usize = 3;
+
+/// Page d'état HTTP en lecture seule.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StatusConfig {
+    /// Adresse d'écoute, ex. `0.0.0.0:8080`.
+    #[serde(default = "default_listen")]
+    pub listen: String,
 }
 
 /// Port série du récepteur UM980.
@@ -188,19 +204,28 @@ impl Config {
             bail!("rtcm.period_s doit être > 0");
         }
 
-        let n = &self.ntrip;
-        if n.host.trim().is_empty() {
-            bail!("ntrip.host est vide");
+        if let Some(s) = &self.status {
+            s.listen
+                .parse::<std::net::SocketAddr>()
+                .with_context(|| format!("status.listen invalide : {}", s.listen))?;
         }
-        if n.port == 0 {
-            bail!("ntrip.port doit être > 0");
+        if self.ntrip.is_empty() || self.ntrip.len() > MAX_CASTERS {
+            bail!("il faut entre 1 et {MAX_CASTERS} blocs [[ntrip]]");
         }
-        let mount = n.mountpoint.trim_start_matches('/');
-        if mount.is_empty() || mount.chars().any(char::is_whitespace) {
-            bail!("ntrip.mountpoint invalide");
-        }
-        if n.password.is_empty() {
-            bail!("ntrip.password est vide");
+        for n in &self.ntrip {
+            if n.host.trim().is_empty() {
+                bail!("ntrip.host est vide");
+            }
+            if n.port == 0 {
+                bail!("ntrip.port doit être > 0");
+            }
+            let mount = n.mountpoint.trim_start_matches('/');
+            if mount.is_empty() || mount.chars().any(char::is_whitespace) {
+                bail!("ntrip.mountpoint invalide");
+            }
+            if n.password.is_empty() {
+                bail!("ntrip.password est vide");
+            }
         }
         Ok(())
     }
@@ -227,6 +252,9 @@ fn default_period() -> f64 {
 fn default_ntrip_port() -> u16 {
     2102
 }
+fn default_listen() -> String {
+    "0.0.0.0:8080".to_string()
+}
 
 #[cfg(test)]
 mod tests {
@@ -242,7 +270,7 @@ seconds = 600
 horizontal_accuracy_m = 2.0
 vertical_accuracy_m = 2.5
 
-[ntrip]
+[[ntrip]]
 host = "192.168.1.4"
 mountpoint = "BASE"
 password = "secret"
@@ -255,8 +283,9 @@ password = "secret"
         assert_eq!(cfg.receiver.rtcm_port, "COM2");
         assert!(cfg.receiver.save_config);
         assert_eq!(cfg.rtcm, RtcmConfig::default());
-        assert_eq!(cfg.ntrip.port, 2102);
-        assert_eq!(cfg.ntrip.protocol, NtripVersion::V1);
+        assert_eq!(cfg.ntrip[0].port, 2102);
+        assert_eq!(cfg.ntrip[0].protocol, NtripVersion::V1);
+        assert!(cfg.status.is_none());
         assert_eq!(
             cfg.base,
             BaseMode::SurveyIn {
@@ -277,7 +306,28 @@ password = "secret"
             .replace("password = \"secret\"", "password = \"secret\"\nprotocol = \"v2\"\nusername = \"base\"");
         let cfg = Config::parse(&text).unwrap();
         assert!(matches!(cfg.base, BaseMode::Fixed { height_m, .. } if height_m == 35.0));
-        assert_eq!(cfg.ntrip.protocol, NtripVersion::V2);
+        assert_eq!(cfg.ntrip[0].protocol, NtripVersion::V2);
+    }
+
+    #[test]
+    fn up_to_three_casters_then_refuse() {
+        let block = "\n[[ntrip]]\nhost = \"10.0.0.2\"\nmountpoint = \"ALT\"\npassword = \"x\"\n";
+        let three = format!("{MINIMAL}{block}{block}");
+        assert_eq!(Config::parse(&three).unwrap().ntrip.len(), 3);
+        let four = format!("{three}{block}");
+        assert!(Config::parse(&four)
+            .unwrap_err()
+            .to_string()
+            .contains("1 et 3"));
+    }
+
+    #[test]
+    fn status_section_is_optional_and_checked() {
+        let with = format!("{MINIMAL}\n[status]\n");
+        let cfg = Config::parse(&with).unwrap();
+        assert_eq!(cfg.status.unwrap().listen, "0.0.0.0:8080");
+        let bad = format!("{MINIMAL}\n[status]\nlisten = \"pas une adresse\"\n");
+        assert!(Config::parse(&bad).is_err());
     }
 
     #[test]
@@ -295,6 +345,6 @@ password = "secret"
     #[test]
     fn debug_hides_password() {
         let cfg = Config::parse(MINIMAL).unwrap();
-        assert!(!format!("{:?}", cfg.ntrip).contains("secret"));
+        assert!(!format!("{:?}", cfg.ntrip[0]).contains("secret"));
     }
 }

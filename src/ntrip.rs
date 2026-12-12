@@ -4,6 +4,8 @@
 //! - v2 : `POST /<point de montage> HTTP/1.1` avec `Authorization: Basic`, puis le
 //!   flux en `Transfer-Encoding: chunked`.
 
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
@@ -15,6 +17,7 @@ use tokio::time::{sleep, timeout};
 use tracing::{info, warn};
 
 use crate::config::{NtripConfig, NtripVersion};
+use crate::status::CasterStatus;
 
 pub const USER_AGENT: &str = concat!("NTRIP RTKbase-rs/", env!("CARGO_PKG_VERSION"));
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -75,20 +78,37 @@ enum Reply {
     Http,
 }
 
+/// Lit la ligne d'état. Tolérant : casse et espaces libres, toute version HTTP 1.x,
+/// et codes d'erreur expliqués pour l'utilisateur.
 fn check_status_line(line: &str) -> Result<Reply> {
-    let line = line.trim_end();
-    if line.starts_with("ICY 200") {
-        Ok(Reply::Icy)
-    } else if line.starts_with("HTTP/1.1 200") || line.starts_with("HTTP/1.0 200") {
-        Ok(Reply::Http)
-    } else {
-        bail!("caster : réponse refusée `{line}`")
+    let line = line.trim();
+    let mut parts = line.split_whitespace();
+    let proto = parts.next().unwrap_or("");
+    let code = parts.next().unwrap_or("");
+    if proto.eq_ignore_ascii_case("ICY") && code == "200" {
+        return Ok(Reply::Icy);
+    }
+    if proto.to_ascii_uppercase().starts_with("HTTP/") && code == "200" {
+        return Ok(Reply::Http);
+    }
+    match code {
+        "401" => bail!("caster : identifiant ou mot de passe refusé (401)"),
+        "403" => bail!("caster : accès refusé au point de montage (403)"),
+        "404" => bail!("caster : point de montage inconnu (404)"),
+        _ => bail!("caster : réponse refusée `{line}`"),
     }
 }
 
 async fn read_reply(reader: &mut BufReader<TcpStream>) -> Result<()> {
     let mut line = String::new();
-    read_line(reader, &mut line).await?;
+    // Certains casters envoient des lignes vides avant leur réponse.
+    for _ in 0..5 {
+        line.clear();
+        read_line(reader, &mut line).await?;
+        if !line.trim().is_empty() {
+            break;
+        }
+    }
     match check_status_line(&line)? {
         Reply::Icy => Ok(()),
         Reply::Http => {
@@ -123,6 +143,7 @@ async fn session(
     cfg: &NtripConfig,
     frames: &mut mpsc::Receiver<Vec<u8>>,
     connected: &mut bool,
+    status: &CasterStatus,
 ) -> Result<()> {
     let addr = format!("{}:{}", cfg.host, cfg.port);
     let stream = timeout(CONNECT_TIMEOUT, TcpStream::connect(&addr))
@@ -140,6 +161,7 @@ async fn session(
     read_reply(&mut reader).await?;
 
     *connected = true;
+    status.connected.store(true, Ordering::Relaxed);
     info!(caster = %addr, mountpoint = %cfg.mountpoint, "source acceptée par le caster");
 
     let (mut rd, mut wr) = reader.into_inner().into_split();
@@ -155,6 +177,7 @@ async fn session(
                     NtripVersion::V2 => chunk(&frame),
                 };
                 wr.write_all(&out).await.context("écriture vers le caster")?;
+                status.frames_sent.fetch_add(1, Ordering::Relaxed);
             }
             n = rd.read(&mut discard) => match n {
                 Ok(0) => bail!("le caster a fermé la connexion"),
@@ -167,20 +190,30 @@ async fn session(
 
 /// Boucle de l'envoyeur : tant que le canal vit, maintient la source connectée.
 /// Retourne quand l'émetteur des trames est fermé.
-pub async fn run(cfg: NtripConfig, mut frames: mpsc::Receiver<Vec<u8>>, backoff: Backoff) {
+pub async fn run(
+    cfg: NtripConfig,
+    mut frames: mpsc::Receiver<Vec<u8>>,
+    backoff: Backoff,
+    status: Arc<CasterStatus>,
+) {
     let mut delay = backoff.min;
     loop {
         let mut connected = false;
-        match session(&cfg, &mut frames, &mut connected).await {
+        let result = session(&cfg, &mut frames, &mut connected, &status).await;
+        status.connected.store(false, Ordering::Relaxed);
+        match result {
             Ok(()) => {
-                info!("canal RTCM fermé, arrêt de l'envoi NTRIP");
+                info!(caster = %cfg.host, "canal RTCM fermé, arrêt de l'envoi NTRIP");
                 return;
             }
             Err(err) => {
                 if connected {
                     delay = backoff.min;
                 }
-                warn!(error = %format!("{err:#}"), retry_in = ?delay, "NTRIP : connexion perdue, nouvelle tentative");
+                let text = format!("{err:#}");
+                warn!(caster = %cfg.host, error = %text, retry_in = ?delay, "NTRIP : connexion perdue, nouvelle tentative");
+                status.set_error(text);
+                status.failures.fetch_add(1, Ordering::Relaxed);
             }
         }
         sleep(delay).await;
@@ -202,6 +235,23 @@ mod tests {
             username: "base".into(),
             protocol,
         }
+    }
+
+    fn test_status() -> Arc<CasterStatus> {
+        let status = crate::status::Status::new(&[("127.0.0.1:0".into(), "TEST".into())]);
+        status.casters[0].clone()
+    }
+
+    /// Lit l'en-tête HTTP d'une requête jusqu'à la ligne vide.
+    async fn read_request_head(sock: &mut TcpStream) -> Vec<u8> {
+        let mut head = Vec::new();
+        let mut buf = [0u8; 256];
+        while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = sock.read(&mut buf).await.unwrap();
+            assert!(n > 0, "requête tronquée");
+            head.extend_from_slice(&buf[..n]);
+        }
+        head
     }
 
     #[test]
@@ -261,7 +311,12 @@ mod tests {
         let caster = tokio::spawn(fake_caster_v1(listener));
 
         let (tx, rx) = mpsc::channel(16);
-        let task = tokio::spawn(run(cfg(port, NtripVersion::V1), rx, Backoff::default()));
+        let task = tokio::spawn(run(
+            cfg(port, NtripVersion::V1),
+            rx,
+            Backoff::default(),
+            test_status(),
+        ));
         tx.send(b"ONE".to_vec()).await.unwrap();
         tx.send(b"TWO".to_vec()).await.unwrap();
         drop(tx); // fin du flux : la session se termine proprement
@@ -269,6 +324,50 @@ mod tests {
         let received = caster.await.unwrap();
         assert_eq!(received, b"ONETWO");
         task.await.unwrap();
+    }
+
+    /// NTRIP v2 : requête POST, corps en chunked, réponse HTTP/1.1.
+    #[tokio::test]
+    async fn uploads_chunked_to_fake_caster_v2() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let caster = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let head = read_request_head(&mut sock).await;
+            sock.write_all(b"HTTP/1.1 200 OK\r\nServer: fake\r\n\r\n")
+                .await
+                .unwrap();
+            let mut body = Vec::new();
+            sock.read_to_end(&mut body).await.unwrap();
+            (head, body)
+        });
+
+        let mut cfg = cfg(port, NtripVersion::V2);
+        cfg.username = "base".into();
+        let (tx, rx) = mpsc::channel(16);
+        let task = tokio::spawn(run(cfg, rx, Backoff::default(), test_status()));
+        tx.send(b"ONE".to_vec()).await.unwrap();
+        tx.send(b"TWO".to_vec()).await.unwrap();
+        drop(tx);
+
+        let (head, body) = caster.await.unwrap();
+        assert!(head.starts_with(b"POST /TEST HTTP/1.1\r\n"));
+        assert_eq!(body, [chunk(b"ONE"), chunk(b"TWO")].concat());
+        task.await.unwrap();
+    }
+
+    #[test]
+    fn explains_refusals_and_accepts_variants() {
+        assert!(check_status_line("HTTP/1.1 401 Unauthorized")
+            .unwrap_err()
+            .to_string()
+            .contains("mot de passe"));
+        assert!(check_status_line("HTTP/1.0 200 OK").is_ok());
+        assert!(check_status_line("icy 200 ok").is_ok());
+        assert!(check_status_line("HTTP/1.1 404 Not Found")
+            .unwrap_err()
+            .to_string()
+            .contains("inconnu"));
     }
 
     /// Premier essai refusé (403), second accepté : vérifie la reconnexion.
@@ -293,13 +392,20 @@ mod tests {
             min: Duration::from_millis(20),
             max: Duration::from_millis(40),
         };
-        let task = tokio::spawn(run(cfg(port, NtripVersion::V1), rx, backoff));
+        let status = test_status();
+        let task = tokio::spawn(run(
+            cfg(port, NtripVersion::V1),
+            rx,
+            backoff,
+            status.clone(),
+        ));
         // Laisse le temps au premier essai d'échouer ; la trame suivante part sur la 2e connexion.
         sleep(Duration::from_millis(150)).await;
         tx.send(b"DATA".to_vec()).await.unwrap();
         drop(tx);
 
         assert_eq!(caster.await.unwrap(), b"DATA");
+        assert_eq!(status.failures.load(Ordering::Relaxed), 1);
         task.await.unwrap();
     }
 }

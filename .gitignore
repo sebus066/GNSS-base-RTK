@@ -1,3 +1,4 @@
 target/
 rtkbase.toml
 *.log
+dist/

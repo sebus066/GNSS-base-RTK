@@ -1,3 +1,7 @@
 # Édition de liens aarch64 (Raspberry Pi Zero 2 W) depuis macOS : rust-lld + libc musl auto-contenue.
 [target.aarch64-unknown-linux-musl]
 rustflags = ["-Clinker=rust-lld", "-Clinker-flavor=ld.lld", "-Clink-self-contained=yes"]
+
+# Idem pour armv7 (Raspberry Pi 3/4/5 avec un Raspberry Pi OS 32 bits).
+[target.armv7-unknown-linux-musleabihf]
+rustflags = ["-Clinker=rust-lld", "-Clinker-flavor=ld.lld", "-Clink-self-contained=yes"]

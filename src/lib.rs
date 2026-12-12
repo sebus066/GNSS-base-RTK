@@ -6,4 +6,6 @@ pub mod ntrip;
 pub mod receiver;
 pub mod rtcm;
 pub mod serial;
+pub mod status;
 pub mod um980;
+pub mod web;

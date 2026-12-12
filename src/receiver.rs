@@ -1,4 +1,4 @@
-//! Dialogue avec le récepteur : envoi de la configuration et relais du RTCM.
+//! Dialogue avec le récepteur : envoi de la configuration et diffusion du RTCM.
 //!
 //! Le port série est représenté par deux canaux (`ReceiverLink`) : ce module ne sait
 //! pas s'il parle à un vrai port (voir `serial.rs`) ou à un simulateur dans les tests.
@@ -11,6 +11,7 @@ use tokio::time::{timeout_at, Instant};
 use tracing::{info, warn};
 
 use crate::rtcm::Framer;
+use crate::status::Status;
 use crate::um980::{self, Ack};
 
 /// Octets lus depuis le récepteur (`rx`) et octets à lui envoyer (`tx`).
@@ -63,29 +64,29 @@ pub async fn configure(
     Ok(buf)
 }
 
-/// Lit le flux du récepteur, découpe les trames RTCM et les transmet à `out`.
-/// Ne retourne qu'en cas d'erreur (port fermé, envoyeur arrêté).
+/// Lit le flux du récepteur, découpe les trames RTCM et les diffuse à chaque caster.
+///
+/// `sinks[i]` est la file du caster `i` ; `status.casters[i]` ses compteurs. Une file
+/// pleine n'arrête pas les autres casters : la trame est seulement comptée comme perdue.
+/// Ne retourne qu'en cas d'erreur (port fermé, tous les envois arrêtés).
 pub async fn forward_rtcm(
     link: &mut ReceiverLink,
     leftover: &[u8],
-    out: &mpsc::Sender<Vec<u8>>,
+    sinks: &[mpsc::Sender<Vec<u8>>],
+    status: &Status,
 ) -> Result<()> {
     let mut framer = Framer::new();
-    let mut dropped: u64 = 0;
-
     let mut pending = framer.push(leftover);
+    status
+        .crc_errors
+        .store(framer.crc_errors(), std::sync::atomic::Ordering::Relaxed);
     loop {
         for frame in pending.drain(..) {
-            match out.try_send(frame.bytes) {
-                Ok(()) => {}
-                Err(mpsc::error::TrySendError::Full(_)) => {
-                    dropped += 1;
-                    if dropped == 1 || dropped.is_multiple_of(100) {
-                        warn!(dropped, "file d'envoi pleine : trames RTCM perdues");
-                    }
-                }
-                Err(mpsc::error::TrySendError::Closed(_)) => bail!("envoi NTRIP arrêté"),
-            }
+            status
+                .frames_received
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            status.count_message(frame.message_type());
+            fan_out(&frame.bytes, sinks, status)?;
         }
         let chunk = link
             .rx
@@ -93,6 +94,9 @@ pub async fn forward_rtcm(
             .await
             .ok_or_else(|| anyhow!("port série fermé"))?;
         pending = framer.push(&chunk);
+        status
+            .crc_errors
+            .store(framer.crc_errors(), std::sync::atomic::Ordering::Relaxed);
         if framer.crc_errors() > 0 && framer.crc_errors().is_multiple_of(500) {
             warn!(
                 crc_errors = framer.crc_errors(),
@@ -102,10 +106,37 @@ pub async fn forward_rtcm(
     }
 }
 
+/// Copie une trame vers chaque caster encore vivant.
+fn fan_out(frame: &[u8], sinks: &[mpsc::Sender<Vec<u8>>], status: &Status) -> Result<()> {
+    let mut alive = 0usize;
+    for (sink, caster) in sinks.iter().zip(&status.casters) {
+        match sink.try_send(frame.to_vec()) {
+            Ok(()) => alive += 1,
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                alive += 1;
+                let dropped = caster
+                    .frames_dropped
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                    + 1;
+                if dropped == 1 || dropped.is_multiple_of(100) {
+                    warn!(caster = %caster.label, dropped, "file d'envoi pleine : trames perdues");
+                }
+            }
+            // Le envoyeur de ce caster s'est arrêté : les autres continuent.
+            Err(mpsc::error::TrySendError::Closed(_)) => {}
+        }
+    }
+    if alive == 0 {
+        bail!("tous les envois NTRIP sont arrêtés");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::rtcm;
+    use std::sync::Arc;
 
     /// Faux récepteur : répond `OK` à chaque commande, sauf `MODE BASE BAD` (erreur).
     /// Renvoie (lien côté application, émetteur côté faux récepteur, commandes reçues).
@@ -140,6 +171,13 @@ mod tests {
             dev_tx,
             seen_rx,
         )
+    }
+
+    fn status_for(n: usize) -> Arc<Status> {
+        let casters: Vec<(String, String)> = (0..n)
+            .map(|i| (format!("caster{i}:2102"), format!("MNT{i}")))
+            .collect();
+        Arc::new(Status::new(&casters))
     }
 
     #[tokio::test]
@@ -185,8 +223,9 @@ mod tests {
         assert!(err.to_string().contains("pas d'acquittement"), "{err}");
     }
 
+    /// Le même RTCM part vers les trois casters, et chaque caster compte ses trames.
     #[tokio::test]
-    async fn forward_relays_rtcm_frames_after_configuration() {
+    async fn fans_out_to_three_casters() {
         let (mut link, dev, mut seen) = fake_device();
         configure(
             &mut link,
@@ -197,21 +236,66 @@ mod tests {
         .unwrap();
         assert_eq!(seen.recv().await.unwrap(), "SAVECONFIG");
 
-        // Le récepteur émet deux trames, coupées en deux paquets série.
+        let status = status_for(3);
+        let mut sinks = Vec::new();
+        let mut outs = Vec::new();
+        for _ in 0..3 {
+            let (tx, rx) = mpsc::channel::<Vec<u8>>(16);
+            sinks.push(tx);
+            outs.push(rx);
+        }
+
         let f1 = rtcm::encode(&[0x3E, 0xD0, 0x00, 0x01]);
-        let f2 = rtcm::encode(&[0x41, 0x80, 0x09]);
-        let stream: Vec<u8> = f1.iter().chain(f2.iter()).copied().collect();
-        let (a, b) = stream.split_at(5);
-
-        let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(16);
+        let st = status.clone();
         let task = tokio::spawn(async move {
-            let _ = forward_rtcm(&mut link, &[], &out_tx).await;
+            let _ = forward_rtcm(&mut link, &[], &sinks, &st).await;
         });
-        dev.send(a.to_vec()).await.unwrap();
-        dev.send(b.to_vec()).await.unwrap();
+        dev.send(f1.clone()).await.unwrap();
 
-        assert_eq!(out_rx.recv().await.unwrap(), f1);
-        assert_eq!(out_rx.recv().await.unwrap(), f2);
+        for rx in outs.iter_mut() {
+            assert_eq!(rx.recv().await.unwrap(), f1);
+        }
+        assert_eq!(
+            status
+                .frames_received
+                .load(std::sync::atomic::Ordering::Relaxed),
+            1
+        );
+        assert_eq!(status.snapshot().messages.get(&1005), Some(&1));
+        task.abort();
+    }
+
+    /// Un caster lent (file pleine) perd ses trames sans bloquer les autres.
+    #[tokio::test]
+    async fn slow_caster_drops_without_blocking_others() {
+        let (mut link, dev, mut seen) = fake_device();
+        configure(
+            &mut link,
+            &["SAVECONFIG".to_string()],
+            Duration::from_secs(2),
+        )
+        .await
+        .unwrap();
+        assert_eq!(seen.recv().await.unwrap(), "SAVECONFIG");
+
+        let status = status_for(2);
+        let (slow_tx, _slow_rx) = mpsc::channel::<Vec<u8>>(1); // jamais lu : file vite pleine
+        let (fast_tx, mut fast_rx) = mpsc::channel::<Vec<u8>>(16);
+        let st = status.clone();
+        let task = tokio::spawn(async move {
+            let _ = forward_rtcm(&mut link, &[], &[slow_tx, fast_tx], &st).await;
+        });
+
+        let frame = rtcm::encode(&[0x3E, 0xD0, 0x00, 0x01]);
+        for _ in 0..3 {
+            dev.send(frame.clone()).await.unwrap();
+        }
+        for _ in 0..3 {
+            assert_eq!(fast_rx.recv().await.unwrap(), frame);
+        }
+        let snap = status.snapshot();
+        assert_eq!(snap.casters[0].frames_dropped, 2);
+        assert_eq!(snap.casters[1].frames_dropped, 0);
         task.abort();
     }
 }

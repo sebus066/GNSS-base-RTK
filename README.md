@@ -86,7 +86,44 @@ n'affichent jamais le mot de passe. `RUST_LOG` n'est pas géré : le niveau est 
 8. **Charge** : le binaire est léger, mais la charge réelle du Pi et les pertes de trames
    (log « file d'envoi pleine ») sont à observer en conditions réelles.
 
+## Plusieurs casters (jusqu'à 3)
+
+Chaque bloc `[[ntrip]]` est un caster, avec son adresse, son point de montage, son mot de passe
+et son protocole (`v1` ou `v2`). Le même RTCM part vers chacun. Chaque caster a sa propre file :
+un caster lent perd ses trames sans retarder les autres. Ses coupures et ses erreurs sont comptées
+séparément. Plus de 3 blocs refusé à la lecture de la configuration.
+
+## Page d'état
+
+Avec la section `[status]`, la passerelle sert une page à `http://<adresse-du-pi>:8080` : état du
+port série, du récepteur, de chaque caster, compteurs, dernière erreur. Elle se rafraîchit toutes les
+2 s. Le JSON brut est sur `/api/status`. Lecture seule, sans authentification : à garder sur le réseau
+local.
+
+## Binaires pour Raspberry Pi
+
+| Fichier | Matériel | Système |
+|---|---|---|
+| `rtkbase-rs-aarch64` | Pi Zero 2 W, Pi 3, Pi 4, Pi 5 | Raspberry Pi OS 64 bits (recommandé) |
+| `rtkbase-rs-armv7` | Pi 3, Pi 4, Pi 5 | Raspberry Pi OS 32 bits |
+
+Les deux sont statiques : rien à installer sur le Pi. Les anciens Pi (Zero W, Pi 1) ne sont pas visés.
+
+```bash
+rustup target add aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf
+cargo build --release --target aarch64-unknown-linux-musl
+cargo build --release --target armv7-unknown-linux-musleabihf
+```
+
+## Compatibilité avec les casters
+
+Les deux protocoles NTRIP sont implémentés : `SOURCE` (v1) et `POST` avec `chunked` (v2). La réponse
+du caster est lue de façon tolérante : `ICY 200` ou `HTTP/1.x 200`, casse libre, lignes vides avant la
+réponse. Les refus 401, 403 et 404 sont expliqués dans la page et dans les traces.
+**Limite** : les tests ne parlent qu'à des faux casters locaux. Aucun caster réel n'a été testé
+(ni RTKcast, ni un caster public). Chaque caster doit être essayé sur la carte avant usage.
+
 ## Hors périmètre v1
 
-Interface web, sourcetable, multi-points de montage, relais d'un autre caster, service systemd
+Sourcetable, relais d'un autre caster, envoi de la position (GGA) au caster, service systemd
 (à ajouter une fois la configuration validée sur la carte).

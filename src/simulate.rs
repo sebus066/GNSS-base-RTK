@@ -5,7 +5,10 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use tokio::sync::mpsc;
+
 use crate::nmea::{Gga, SatView};
+use crate::rtcm;
 use crate::status::Status;
 
 const PERIOD: Duration = Duration::from_secs(1);
@@ -16,12 +19,11 @@ const CONSTELLATIONS: [(&str, u32, u32); 4] = [
     ("BeiDou", 6, 35),
 ];
 
-/// Met à jour l'état toutes les secondes, jusqu'à l'arrêt de la tâche.
-pub async fn run(status: Arc<Status>, base: (f64, f64, f64)) {
+/// Met à jour l'état toutes les secondes, et envoie un RTCM 1005 à chaque caster.
+pub async fn run(status: Arc<Status>, base: (f64, f64, f64), sinks: Vec<mpsc::Sender<Vec<u8>>>) {
     status.serial_open.store(true, Ordering::Relaxed);
     status.configured.store(true, Ordering::Relaxed);
     let started = Instant::now();
-    let mut ticks: u64 = 0;
     loop {
         let t = started.elapsed().as_secs_f64();
         let (lat, lon, alt) = base;
@@ -61,8 +63,100 @@ pub async fn run(status: Arc<Status>, base: (f64, f64, f64)) {
             // Une seule phrase GSV par constellation : la liste est complète à chaque tour.
             status.set_sky(name, 1, &sats);
         }
-        ticks += 1;
-        status.frames_received.store(ticks * 6, Ordering::Relaxed);
+        let (x, y, z) = ecef(lat + dlat, lon + dlon, alt);
+        let frame = rtcm::encode(&msg1005(1, x, y, z));
+        status.frames_received.fetch_add(1, Ordering::Relaxed);
+        status.count_message(Some(1005));
+        for sink in &sinks {
+            let _ = sink.try_send(frame.clone());
+        }
+
         tokio::time::sleep(PERIOD).await;
+    }
+}
+
+/// Coordonnées géocentriques (WGS 84, mètres) d'un point en degrés et mètres.
+pub fn ecef(lat: f64, lon: f64, h: f64) -> (f64, f64, f64) {
+    const A: f64 = 6_378_137.0;
+    const F: f64 = 1.0 / 298.257_223_563;
+    let e2 = F * (2.0 - F);
+    let (phi, lam) = (lat.to_radians(), lon.to_radians());
+    let n = A / (1.0 - e2 * phi.sin().powi(2)).sqrt();
+    (
+        (n + h) * phi.cos() * lam.cos(),
+        (n + h) * phi.cos() * lam.sin(),
+        (n * (1.0 - e2) + h) * phi.sin(),
+    )
+}
+
+/// Message RTCM 1005 (station de référence, sans observations) : 152 bits.
+pub fn msg1005(station_id: u16, x: f64, y: f64, z: f64) -> Vec<u8> {
+    let mut w = BitWriter::default();
+    w.put(1005, 12);
+    w.put(u64::from(station_id), 12);
+    w.put(0, 6); // année de réalisation ITRF
+    w.put(0b1000, 4); // GPS présent, GLONASS, Galileo absents, station de référence
+    w.put_signed((x * 10_000.0).round() as i64, 38);
+    w.put(0, 2); // indicateur d'oscillateur, réservé
+    w.put_signed((y * 10_000.0).round() as i64, 38);
+    w.put(0, 2); // quart de cycle
+    w.put_signed((z * 10_000.0).round() as i64, 38);
+    w.finish()
+}
+
+#[derive(Default)]
+struct BitWriter {
+    bytes: Vec<u8>,
+    bits: usize,
+}
+
+impl BitWriter {
+    fn put(&mut self, value: u64, n: u32) {
+        for i in (0..n).rev() {
+            if self.bits % 8 == 0 {
+                self.bytes.push(0);
+            }
+            if (value >> i) & 1 == 1 {
+                let last = self.bytes.len() - 1;
+                self.bytes[last] |= 0x80 >> (self.bits % 8);
+            }
+            self.bits += 1;
+        }
+    }
+
+    fn put_signed(&mut self, value: i64, n: u32) {
+        self.put((value as u64) & ((1u64 << n) - 1), n);
+    }
+
+    fn finish(self) -> Vec<u8> {
+        self.bytes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bits::BitReader;
+
+    #[test]
+    fn ecef_of_equator_prime_meridian() {
+        let (x, y, z) = ecef(0.0, 0.0, 0.0);
+        assert!((x - 6_378_137.0).abs() < 1e-6);
+        assert!(y.abs() < 1e-6 && z.abs() < 1e-6);
+    }
+
+    #[test]
+    fn msg1005_layout_round_trips() {
+        let payload = msg1005(7, 4_200_000.1234, -170_000.5, 4_780_000.0);
+        assert_eq!(payload.len(), 19);
+        let mut r = BitReader::new(&payload);
+        assert_eq!(r.u(12).unwrap(), 1005);
+        assert_eq!(r.u(12).unwrap(), 7);
+        r.skip(6 + 4).unwrap();
+        assert_eq!(r.i(38).unwrap(), 42_000_001_234);
+        r.skip(2).unwrap();
+        assert_eq!(r.i(38).unwrap(), -1_700_005_000);
+        r.skip(2).unwrap();
+        assert_eq!(r.i(38).unwrap(), 47_800_000_000);
     }
 }

@@ -99,7 +99,7 @@ async fn main() -> Result<()> {
     tokio::select! {
         () = async {
             if simulate {
-                rtkbase_rs::simulate::run(status.clone(), base).await;
+                rtkbase_rs::simulate::run(status.clone(), base, sinks.clone()).await;
             } else {
                 supervise(&cfg, &sinks, recorder_tx.as_ref(), &status).await;
             }

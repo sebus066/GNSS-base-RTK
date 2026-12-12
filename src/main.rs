@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
@@ -5,12 +6,13 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
-use tracing::{error, info};
+use tracing::{error, info, warn};
 
 use rtkbase_rs::config::Config;
 use rtkbase_rs::ntrip::{self, Backoff};
 use rtkbase_rs::status::Status;
-use rtkbase_rs::{receiver, serial, um980, web};
+use rtkbase_rs::web::{self, Control};
+use rtkbase_rs::{receiver, serial, um980};
 
 const DEFAULT_CONFIG: &str = "rtkbase.toml";
 const RETRY_SERIAL: Duration = Duration::from_secs(5);
@@ -40,14 +42,21 @@ async fn main() -> Result<()> {
     let status = Arc::new(Status::new(&labels));
 
     if let Some(web_cfg) = &cfg.status {
+        let control = Arc::new(Control {
+            config_path: PathBuf::from(&path),
+            password: web_cfg.password.clone(),
+        });
+        if control.password.is_empty() {
+            warn!("pas de [status] password : la configuration à distance est désactivée");
+        }
         let listener = TcpListener::bind(&web_cfg.listen)
             .await
             .with_context(|| format!("ouverture de la page d'état sur {}", web_cfg.listen))?;
-        info!(listen = %web_cfg.listen, "page d'état disponible");
+        info!(listen = %web_cfg.listen, "interface web disponible");
         let st = status.clone();
         tokio::spawn(async move {
-            if let Err(err) = web::serve(listener, st).await {
-                error!(error = %err, "page d'état arrêtée");
+            if let Err(err) = web::serve(listener, st, control).await {
+                error!(error = %err, "interface web arrêtée");
             }
         });
     }
@@ -82,14 +91,26 @@ async fn main() -> Result<()> {
 /// Ouvre le port, configure le récepteur, diffuse le RTCM ; recommence après une panne.
 async fn supervise(cfg: &Config, sinks: &[mpsc::Sender<Vec<u8>>], status: &Status) {
     let commands = um980::configuration_commands(&cfg.receiver, &cfg.base, &cfg.rtcm);
+    let nmea_commands = um980::nmea_commands(&cfg.receiver);
     let ack_timeout = Duration::from_millis(cfg.receiver.command_timeout_ms);
     loop {
         let outcome = async {
             let mut link = serial::open(&cfg.receiver)?;
             status.serial_open.store(true, Ordering::Relaxed);
-            let leftover = receiver::configure(&mut link, &commands, ack_timeout).await?;
+            let mut leftover = receiver::configure(&mut link, &commands, ack_timeout).await?;
             status.configured.store(true, Ordering::Relaxed);
             info!("récepteur configuré en base, diffusion RTCM active");
+            if !nmea_commands.is_empty() {
+                // Non fatal : un refus NMEA ne doit pas empêcher la diffusion RTCM.
+                match receiver::configure(&mut link, &nmea_commands, ack_timeout).await {
+                    Ok(more) => leftover.extend(more),
+                    Err(err) => {
+                        let text = format!("{err:#}");
+                        warn!(error = %text, "phrases NMEA refusées : position et satellites indisponibles");
+                        status.set_error(format!("NMEA : {text}"));
+                    }
+                }
+            }
             receiver::forward_rtcm(&mut link, &leftover, sinks, status).await
         }
         .await;

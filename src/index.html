@@ -22,6 +22,7 @@
 <h1>RTKbase-rs</h1>
 <p class="sub" id="updated">Chargement…</p>
 <table><tbody id="rows"></tbody></table>
+<p class="sub"><a href="/config">Configuration (mot de passe requis)</a></p>
 <script>
   const rows = document.getElementById('rows');
   const updated = document.getElementById('updated');
@@ -53,6 +54,15 @@
       row('Dernière erreur', s.last_error || 'aucune', s.last_error ? 'warn' : ''),
       row('Démarré depuis', fmtUptime(s.uptime_s)),
     ];
+    const FIX = { 0: 'pas de fix', 1: 'GPS', 2: 'DGPS', 4: 'RTK fixe', 5: 'RTK flottant' };
+    const p = s.position;
+    out.push(row('Position', p && p.lat !== null ? p.lat.toFixed(6) + ', ' + p.lon.toFixed(6) + ' · alt. ' + (p.alt_m ?? 0).toFixed(1) + ' m' : 'pas de position', p && p.lat !== null ? 'mono' : 'warn'));
+    out.push(row('Qualité de la solution', p ? (FIX[p.fix] ?? p.fix) + ' · ' + p.sats_used + ' satellites utilisés · HDOP ' + p.hdop : 'inconnue'));
+    const sats = Object.entries(s.satellites);
+    if (!sats.length) out.push(row('Satellites', 'aucune phrase GSV reçue', 'warn'));
+    for (const [name, sat] of sats) {
+      out.push(row('Satellites ' + name, sat.in_view + ' en vue' + (sat.snr_avg !== null ? ' · SNR moyen ' + sat.snr_avg.toFixed(1) + ' dB-Hz' : '')));
+    }
     s.casters.forEach((c, i) => {
       out.push(row('Caster ' + (i + 1) + ' : ' + c.caster + ' → ' + c.mountpoint, c.connected ? 'connecté' : 'déconnecté', c.connected ? 'ok' : 'ko'));
       out.push(row('   Échecs / coupures', String(c.failures), c.failures ? 'warn' : ''));

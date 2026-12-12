@@ -1,6 +1,6 @@
 //! État de la passerelle, partagé entre les tâches et lu par la page web.
-//! Un `CasterStatus` par caster ; les compteurs sont des atomiques, les textes des mutex
-//! tenus très peu de temps.
+//! Un `CasterStatus` par caster ; les compteurs sont des atomiques, les textes et la
+//! position des mutex tenus très peu de temps.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
 use serde::Serialize;
+
+use crate::nmea::Gga;
 
 #[derive(Debug)]
 pub struct Status {
@@ -38,6 +40,15 @@ pub struct CasterStatus {
 struct Details {
     last_error: Option<String>,
     messages: BTreeMap<u16, u64>,
+    position: Option<Gga>,
+    satellites: BTreeMap<String, SatInfo>,
+}
+
+/// Satellites vus par une constellation (dernier message GSV).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct SatInfo {
+    pub in_view: u32,
+    pub snr_avg: Option<f64>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -49,6 +60,8 @@ pub struct Snapshot {
     pub crc_errors: u64,
     pub messages: BTreeMap<u16, u64>,
     pub last_error: Option<String>,
+    pub position: Option<Gga>,
+    pub satellites: BTreeMap<String, SatInfo>,
     pub casters: Vec<CasterSnapshot>,
 }
 
@@ -96,6 +109,18 @@ impl Status {
         }
     }
 
+    /// Dernière position connue (phrase GGA).
+    pub fn set_position(&self, gga: Gga) {
+        self.details().position = Some(gga);
+    }
+
+    /// Satellites vus pour une constellation (phrase GSV).
+    pub fn set_satellites(&self, constellation: &str, in_view: u32, snr_avg: Option<f64>) {
+        self.details()
+            .satellites
+            .insert(constellation.to_string(), SatInfo { in_view, snr_avg });
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         let details = self.details();
         Snapshot {
@@ -106,6 +131,8 @@ impl Status {
             crc_errors: self.crc_errors.load(Ordering::Relaxed),
             messages: details.messages.clone(),
             last_error: details.last_error.clone(),
+            position: details.position.clone(),
+            satellites: details.satellites.clone(),
             casters: self.casters.iter().map(|c| c.snapshot()).collect(),
         }
     }
@@ -195,5 +222,30 @@ mod tests {
         assert!(!snap.casters[0].connected);
         assert_eq!(snap.casters[1].mountpoint, "ALT");
         assert!(snap.casters[1].connected);
+    }
+
+    #[test]
+    fn position_and_satellites_are_kept() {
+        let s = status();
+        assert!(s.snapshot().position.is_none());
+        s.set_position(Gga {
+            lat: Some(48.1),
+            lon: Some(11.5),
+            alt_m: Some(545.0),
+            fix: 4,
+            sats_used: 12,
+            hdop: 0.8,
+        });
+        s.set_satellites("GPS", 9, Some(41.5));
+        s.set_satellites("GPS", 10, Some(42.0));
+        let snap = s.snapshot();
+        assert_eq!(snap.position.unwrap().fix, 4);
+        assert_eq!(
+            snap.satellites.get("GPS"),
+            Some(&SatInfo {
+                in_view: 10,
+                snr_avg: Some(42.0)
+            })
+        );
     }
 }

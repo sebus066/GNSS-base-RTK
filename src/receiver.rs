@@ -10,6 +10,7 @@ use tokio::sync::mpsc;
 use tokio::time::{timeout_at, Instant};
 use tracing::{info, warn};
 
+use crate::nmea::{self, Lines, Sentence};
 use crate::rtcm::Framer;
 use crate::status::Status;
 use crate::um980::{self, Ack};
@@ -76,6 +77,8 @@ pub async fn forward_rtcm(
     status: &Status,
 ) -> Result<()> {
     let mut framer = Framer::new();
+    let mut nmea_lines = Lines::new();
+    apply_nmea(&mut nmea_lines, leftover, status);
     let mut pending = framer.push(leftover);
     status
         .crc_errors
@@ -93,6 +96,7 @@ pub async fn forward_rtcm(
             .recv()
             .await
             .ok_or_else(|| anyhow!("port série fermé"))?;
+        apply_nmea(&mut nmea_lines, &chunk, status);
         pending = framer.push(&chunk);
         status
             .crc_errors
@@ -102,6 +106,24 @@ pub async fn forward_rtcm(
                 crc_errors = framer.crc_errors(),
                 "trames RTCM avec CRC invalide"
             );
+        }
+    }
+}
+
+/// Met à jour la position et les satellites à partir des phrases NMEA du flux.
+fn apply_nmea(lines: &mut Lines, data: &[u8], status: &Status) {
+    for line in lines.push(data) {
+        let Some(body) = nmea::verify(&line) else {
+            continue;
+        };
+        match nmea::parse(body) {
+            Sentence::Gga(gga) => status.set_position(gga),
+            Sentence::Gsv {
+                constellation,
+                in_view,
+                snr_avg,
+            } => status.set_satellites(constellation, in_view, snr_avg),
+            Sentence::Other => {}
         }
     }
 }
@@ -266,6 +288,58 @@ mod tests {
     }
 
     /// Un caster lent (file pleine) perd ses trames sans bloquer les autres.
+    /// Phrase NMEA complète, avec sa somme de contrôle calculée.
+    fn sentence(body: &str) -> Vec<u8> {
+        format!("${body}*{:02X}\r\n", nmea::checksum(body)).into_bytes()
+    }
+
+    #[tokio::test]
+    async fn nmea_in_stream_updates_position_and_satellites() {
+        let (mut link, dev, mut seen) = fake_device();
+        configure(
+            &mut link,
+            &["SAVECONFIG".to_string()],
+            Duration::from_secs(2),
+        )
+        .await
+        .unwrap();
+        assert_eq!(seen.recv().await.unwrap(), "SAVECONFIG");
+
+        let status = status_for(1);
+        let (tx, _rx) = mpsc::channel::<Vec<u8>>(16);
+        let st = status.clone();
+        let task = tokio::spawn(async move {
+            let _ = forward_rtcm(&mut link, &[], &[tx], &st).await;
+        });
+        // Une trame RTCM entre deux phrases NMEA : le tout doit être bien séparé.
+        dev.send(sentence(
+            "GNGGA,123519,4807.038,N,01131.000,E,4,12,0.8,545.4,M,46.9,M,,",
+        ))
+        .await
+        .unwrap();
+        dev.send(rtcm::encode(&[0x3E, 0xD0, 0x00, 0x01]))
+            .await
+            .unwrap();
+        dev.send(sentence("GPGSV,1,1,02,01,40,083,46,02,17,308,41"))
+            .await
+            .unwrap();
+
+        for _ in 0..100 {
+            let snap = status.snapshot();
+            if snap.position.is_some() && !snap.satellites.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let snap = status.snapshot();
+        let position = snap.position.expect("position reçue");
+        assert_eq!(position.fix, 4);
+        assert_eq!(position.sats_used, 12);
+        assert_eq!(snap.satellites["GPS"].in_view, 2);
+        assert_eq!(snap.frames_received, 1);
+        task.abort();
+    }
+
     #[tokio::test]
     async fn slow_caster_drops_without_blocking_others() {
         let (mut link, dev, mut seen) = fake_device();

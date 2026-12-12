@@ -29,6 +29,10 @@ pub struct StatusConfig {
     /// Adresse d'écoute, ex. `0.0.0.0:8080`.
     #[serde(default = "default_listen")]
     pub listen: String,
+    /// Mot de passe de la page de configuration (utilisateur `admin`).
+    /// Vide = la configuration à distance est désactivée.
+    #[serde(default)]
+    pub password: String,
 }
 
 /// Port série du récepteur UM980.
@@ -48,6 +52,12 @@ pub struct ReceiverConfig {
     /// Délai d'attente d'un acquittement pour chaque commande.
     #[serde(default = "default_ack_timeout_ms")]
     pub command_timeout_ms: u64,
+    /// Demander au récepteur les phrases NMEA (position, satellites) sur `rtcm_port`.
+    #[serde(default = "default_true")]
+    pub nmea: bool,
+    /// Phrases NMEA à demander, ex. `GNGGA`, `GPGSV`.
+    #[serde(default = "default_nmea_messages")]
+    pub nmea_messages: Vec<String>,
 }
 
 /// Mode de station de base : levé (survey-in) ou position fixe.
@@ -189,6 +199,12 @@ impl Config {
             }
         }
 
+        for name in &r.nmea_messages {
+            if name.len() != 5 || !name.chars().all(|c| c.is_ascii_uppercase()) {
+                bail!("receiver.nmea_messages : `{name}` n'est pas une phrase NMEA (ex. GNGGA)");
+            }
+        }
+
         if self.rtcm.messages.is_empty() {
             bail!("rtcm.messages est vide");
         }
@@ -254,6 +270,11 @@ fn default_ntrip_port() -> u16 {
 }
 fn default_listen() -> String {
     "0.0.0.0:8080".to_string()
+}
+fn default_nmea_messages() -> Vec<String> {
+    ["GNGGA", "GPGSV", "GLGSV", "GAGSV", "GBGSV"]
+        .map(String::from)
+        .to_vec()
 }
 
 #[cfg(test)]

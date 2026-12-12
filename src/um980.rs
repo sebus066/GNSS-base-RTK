@@ -51,6 +51,19 @@ pub fn configuration_commands(
     cmds
 }
 
+/// Commandes de sortie NMEA (position et satellites), une par phrase, à 1 Hz.
+/// Envoyées après la configuration de base : un refus n'empêche pas la diffusion RTCM.
+pub fn nmea_commands(receiver: &ReceiverConfig) -> Vec<String> {
+    if !receiver.nmea {
+        return Vec::new();
+    }
+    receiver
+        .nmea_messages
+        .iter()
+        .map(|m| format!("{m} {} 1", receiver.rtcm_port))
+        .collect()
+}
+
 /// Octets à écrire sur le port pour une commande.
 pub fn frame(command: &str) -> Vec<u8> {
     format!("{command}\r\n").into_bytes()
@@ -143,6 +156,8 @@ mod tests {
             rtcm_port: "COM2".into(),
             save_config: true,
             command_timeout_ms: 3000,
+            nmea: false,
+            nmea_messages: vec![],
         };
         let base = BaseMode::SurveyIn {
             seconds: 60,
@@ -174,6 +189,8 @@ mod tests {
             rtcm_port: "COM1".into(),
             save_config: false,
             command_timeout_ms: 1,
+            nmea: false,
+            nmea_messages: vec![],
         };
         let base = BaseMode::Fixed {
             latitude: 0.0,
@@ -182,6 +199,25 @@ mod tests {
         };
         let cmds = configuration_commands(&receiver, &base, &RtcmConfig::default());
         assert_eq!(cmds.last().unwrap(), "MODE BASE 0 0 0");
+    }
+
+    #[test]
+    fn nmea_commands_follow_config() {
+        let mut receiver = ReceiverConfig {
+            port: "p".into(),
+            baud: 1,
+            rtcm_port: "COM2".into(),
+            save_config: false,
+            command_timeout_ms: 1,
+            nmea: true,
+            nmea_messages: vec!["GNGGA".into(), "GPGSV".into()],
+        };
+        assert_eq!(
+            nmea_commands(&receiver),
+            vec!["GNGGA COM2 1", "GPGSV COM2 1"]
+        );
+        receiver.nmea = false;
+        assert!(nmea_commands(&receiver).is_empty());
     }
 
     #[test]

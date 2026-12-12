@@ -5,6 +5,8 @@ port = "/dev/ttyACM0"        # port USB du UM980
 baud = 115200
 rtcm_port = "COM2"           # port du UM980 qui émet le RTCM (à confirmer selon le câblage)
 save_config = true           # SAVECONFIG après configuration
+nmea = true                  # demander position et satellites (phrases NMEA)
+nmea_messages = ["GNGGA", "GPGSV", "GLGSV", "GAGSV", "GBGSV"]
 command_timeout_ms = 3000
 
 [base]
@@ -26,6 +28,7 @@ period_s = 1
 
 [status]                     # page d'état HTTP (optionnelle, lecture seule)
 listen = "0.0.0.0:8080"
+password = "change-me-admin"   # mot de passe de /config (vide = désactivé)
 
 # Un bloc [[ntrip]] par caster : de 1 à 3. Le même RTCM part vers chacun.
 [[ntrip]]

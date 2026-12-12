@@ -2,6 +2,7 @@
 //! et le envoie à un caster NTRIP (mode source, NTRIP v1 `SOURCE` ou v2 `POST`).
 
 pub mod config;
+pub mod nmea;
 pub mod ntrip;
 pub mod receiver;
 pub mod rtcm;

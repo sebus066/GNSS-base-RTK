@@ -97,8 +97,32 @@ séparément. Plus de 3 blocs refusé à la lecture de la configuration.
 
 Avec la section `[status]`, la passerelle sert une page à `http://<adresse-du-pi>:8080` : état du
 port série, du récepteur, de chaque caster, compteurs, dernière erreur. Elle se rafraîchit toutes les
-2 s. Le JSON brut est sur `/api/status`. Lecture seule, sans authentification : à garder sur le réseau
-local.
+2 s. Le JSON brut est sur `/api/status`. Cette partie est publique, sans authentification : à garder sur le réseau
+local. La configuration est protégée (voir plus bas).
+
+## Configuration à distance
+
+Sur `http://<adresse-du-pi>:8080/config` : éditeur TOML complet (récepteur, base, RTCM, casters,
+page d'état). « Enregistrer » valide le fichier avant de l'écrire : une erreur est affichée avec sa
+ligne, et l'ancien fichier reste en place. Le changement s'applique après « Redémarrer la passerelle ».
+
+- Accès protégé par `[status] password` (identifiant `admin`). Sans mot de passe, la page est désactivée.
+- Le redémarrage quitte le programme : un superviseur doit le relancer. Exemple systemd (non testé) :
+
+```ini
+[Service]
+ExecStart=/home/pi/rtkbase-rs /home/pi/rtkbase.toml
+Restart=always
+```
+
+## Satellites et position
+
+La passerelle demande au récepteur les phrases NMEA listées dans `nmea_messages`, sur le port RTCM.
+La page affiche la position, le type de fix, les satellites utilisés, le HDOP, et par constellation
+le nombre de satellites en vue et le SNR moyen.
+
+Ces commandes sont **non fatales** : si le récepteur les refuse, le RTCM continue et l'erreur apparaît
+sur la page. Leur syntaxe n'est pas vérifiée (même réserve que pour les commandes RTCM).
 
 ## Binaires pour Raspberry Pi
 

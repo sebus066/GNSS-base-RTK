@@ -34,6 +34,11 @@ name = "BASE"                # 1 à 9 caractères alphanumériques
 # longitude = 2.349014
 # height_m = 35.0
 
+[rinex]                      # enregistrement pour le post-traitement (désactivé par défaut)
+enabled = false
+period_hours = 24            # 24 ou 48 : un fichier par période
+directory = "/home/pi/rinex"
+
 [status]                     # page d'état HTTP (optionnelle, lecture seule)
 listen = "0.0.0.0:8080"
 password = "change-me-admin"   # mot de passe de /config (vide = désactivé)

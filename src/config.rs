@@ -20,6 +20,34 @@ pub struct Config {
     /// Identité de la station (nom du marqueur, position de référence).
     #[serde(default)]
     pub station: StationConfig,
+    /// Enregistrement RINEX pour le post-traitement.
+    #[serde(default)]
+    pub rinex: RinexConfig,
+}
+
+/// Enregistrement RINEX : un fichier par période.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct RinexConfig {
+    /// Enregistrer les observations et les éphémérides.
+    #[serde(default)]
+    pub enabled: bool,
+    /// Durée couverte par chaque fichier : 24 ou 48 heures.
+    #[serde(default = "default_rinex_period")]
+    pub period_hours: u32,
+    /// Dossier de destination sur la machine (chemin absolu).
+    #[serde(default = "default_rinex_dir")]
+    pub directory: String,
+}
+
+impl Default for RinexConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            period_hours: default_rinex_period(),
+            directory: default_rinex_dir(),
+        }
+    }
 }
 
 /// Nom et position de référence de la station, pour les fichiers RINEX.
@@ -267,6 +295,12 @@ impl Config {
                 bail!("station : position de référence hors limites");
             }
         }
+        if !matches!(self.rinex.period_hours, 24 | 48) {
+            bail!("rinex.period_hours doit valoir 24 ou 48");
+        }
+        if !self.rinex.directory.starts_with('/') {
+            bail!("rinex.directory doit être un chemin absolu (ex. /home/pi/rinex)");
+        }
         if self.receiver.receiver_model.len() > 64 || self.receiver.antenna_model.len() > 64 {
             bail!("receiver : le modèle du récepteur et l'antenne ne doivent pas dépasser 64 caractères");
         }
@@ -335,6 +369,12 @@ fn default_ntrip_port() -> u16 {
 }
 fn default_listen() -> String {
     "0.0.0.0:8080".to_string()
+}
+fn default_rinex_period() -> u32 {
+    24
+}
+fn default_rinex_dir() -> String {
+    "/home/pi/rinex".to_string()
 }
 fn default_station_name() -> String {
     "BASE".to_string()
@@ -464,6 +504,26 @@ password = "secret"
             .unwrap_err()
             .to_string()
             .contains("exige"));
+    }
+
+    #[test]
+    fn rinex_period_is_24_or_48_hours() {
+        let cfg = Config::parse(MINIMAL).unwrap();
+        assert_eq!(cfg.rinex, RinexConfig::default());
+        assert!(!cfg.rinex.enabled);
+        let ok = format!(
+            "{MINIMAL}\n[rinex]\nenabled = true\nperiod_hours = 48\ndirectory = \"/srv/rinex\"\n"
+        );
+        let cfg = Config::parse(&ok).unwrap();
+        assert!(cfg.rinex.enabled);
+        assert_eq!(cfg.rinex.period_hours, 48);
+        let bad_period = format!("{MINIMAL}\n[rinex]\nperiod_hours = 12\n");
+        assert!(Config::parse(&bad_period)
+            .unwrap_err()
+            .to_string()
+            .contains("24 ou 48"));
+        let relative = format!("{MINIMAL}\n[rinex]\ndirectory = \"rinex\"\n");
+        assert!(Config::parse(&relative).is_err());
     }
 
     #[test]

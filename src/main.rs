@@ -12,12 +12,14 @@ use rtkbase_rs::config::Config;
 use rtkbase_rs::ntrip::{self, Backoff};
 use rtkbase_rs::status::Status;
 use rtkbase_rs::web::{self, Control};
-use rtkbase_rs::{receiver, serial, um980};
+use rtkbase_rs::{receiver, recorder, serial, um980};
 
 const DEFAULT_CONFIG: &str = "rtkbase.toml";
 const RETRY_SERIAL: Duration = Duration::from_secs(5);
 /// File d'attente par caster (≈ 170 s de RTCM à 6 messages/s).
 const QUEUE_FRAMES: usize = 1024;
+/// Délai accordé à l'enregistreur RINEX pour écrire ce qui reste à l'arrêt.
+const RECORDER_STOP: Duration = Duration::from_secs(5);
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -40,6 +42,16 @@ async fn main() -> Result<()> {
         })
         .collect();
     let status = Arc::new(Status::new(&labels));
+    status
+        .rinex
+        .enabled
+        .store(cfg.rinex.enabled, Ordering::Relaxed);
+    // Enregistreur RINEX (absent si désactivé) : sa file reçoit les trames utiles au RINEX.
+    let recording = recorder::start(&cfg, &status);
+    let (recorder_tx, recorder_task) = match recording {
+        Some(r) => (Some(r.sender), Some(r.task)),
+        None => (None, None),
+    };
 
     if let Some(web_cfg) = &cfg.status {
         let control = Arc::new(Control {
@@ -76,7 +88,7 @@ async fn main() -> Result<()> {
     }
 
     tokio::select! {
-        () = supervise(&cfg, &sinks, &status) => {}
+        () = supervise(&cfg, &sinks, recorder_tx.as_ref(), &status) => {}
         res = tokio::signal::ctrl_c() => {
             res?;
             info!("arrêt demandé");
@@ -85,12 +97,31 @@ async fn main() -> Result<()> {
     for uploader in &uploaders {
         uploader.abort();
     }
+    // Fermer la file : l'enregistreur écrit ce qui reste puis se termine.
+    drop(recorder_tx);
+    if let Some(task) = recorder_task {
+        match tokio::time::timeout(RECORDER_STOP, task).await {
+            Ok(Ok(())) => info!("fichiers RINEX fermés"),
+            Ok(Err(err)) => error!(error = %err, "enregistreur RINEX arrêté anormalement"),
+            Err(_) => warn!("enregistreur RINEX : délai d'arrêt dépassé"),
+        }
+    }
     Ok(())
 }
 
 /// Ouvre le port, configure le récepteur, diffuse le RTCM ; recommence après une panne.
-async fn supervise(cfg: &Config, sinks: &[mpsc::Sender<Vec<u8>>], status: &Status) {
-    let commands = um980::configuration_commands(&cfg.receiver, &cfg.base, &cfg.rtcm);
+async fn supervise(
+    cfg: &Config,
+    sinks: &[mpsc::Sender<Vec<u8>>],
+    recorder: Option<&mpsc::Sender<Vec<u8>>>,
+    status: &Status,
+) {
+    let commands = um980::configuration_commands(
+        &cfg.receiver,
+        &cfg.base,
+        &cfg.rtcm,
+        cfg.rinex.enabled,
+    );
     let nmea_commands = um980::nmea_commands(&cfg.receiver);
     let ack_timeout = Duration::from_millis(cfg.receiver.command_timeout_ms);
     loop {
@@ -111,7 +142,12 @@ async fn supervise(cfg: &Config, sinks: &[mpsc::Sender<Vec<u8>>], status: &Statu
                     }
                 }
             }
-            receiver::forward_rtcm(&mut link, &leftover, sinks, status).await
+            let outputs = receiver::Outputs {
+                casters: sinks,
+                caster_messages: &cfg.rtcm.messages,
+                recorder,
+            };
+            receiver::forward_rtcm(&mut link, &leftover, &outputs, status).await
         }
         .await;
         if let Err(err) = outcome {

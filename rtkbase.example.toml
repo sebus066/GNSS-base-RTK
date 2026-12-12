@@ -38,6 +38,7 @@ name = "BASE"                # 1 à 9 caractères alphanumériques
 enabled = false
 period_hours = 24            # 24 ou 48 : un fichier par période
 directory = "/home/pi/rinex"
+country = "FRA"            # code pays ISO alpha-3, dans le nom des fichiers
 
 [status]                     # page d'état HTTP (optionnelle, lecture seule)
 listen = "0.0.0.0:8080"

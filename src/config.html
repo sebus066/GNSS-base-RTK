@@ -457,7 +457,9 @@ function rinexSection() {
       $("div", { class: "field" }, $("div", { class: "lbl", text: "Durée d'un fichier" }),
         seg([[24, "24 heures"], [48, "48 heures"]], r.period_hours, (v) => { r.period_hours = v; renderAll(); })),
       field("rinex.directory", "Dossier de destination", textIn(r.directory, (v) => { r.directory = v; }, { placeholder: "/home/pi/rinex" }),
-        "Chemin absolu sur le Pi. Créé s'il n'existe pas.")));
+        "Chemin absolu sur le Pi. Créé s'il n'existe pas."),
+      field("rinex.country", "Code pays", textIn(r.country, (v) => { r.country = v.toUpperCase(); }, { placeholder: "FRA" }),
+        "3 lettres ISO (ex. FRA). Figure dans le nom des fichiers RINEX.")));
 }
 
 function statusSection() {
@@ -519,6 +521,7 @@ function validate(c) {
 
   if (![24, 48].includes(c.rinex.period_hours)) e["rinex.period"] = "Choisissez 24 ou 48 heures.";
   if (!c.rinex.directory.startsWith("/")) e["rinex.directory"] = "Chemin absolu requis, ex. /home/pi/rinex.";
+  if (!/^[A-Z]{3}$/.test(c.rinex.country)) e["rinex.country"] = "3 lettres majuscules, ex. FRA.";
 
   if (c.rtcm.messages.length === 0) e["rtcm.messages"] = "Choisissez au moins un message.";
   const wrong = c.rtcm.messages.find((n) => !(Number.isInteger(n) && n >= 1000 && n <= 1299));

@@ -10,6 +10,7 @@ use tokio::sync::mpsc;
 use tokio::time::{timeout_at, Instant};
 use tracing::{info, warn};
 
+use crate::config::{RINEX_EPH_MESSAGES, RINEX_OBS_MESSAGES};
 use crate::nmea::{self, Lines, Sentence};
 use crate::rtcm::Framer;
 use crate::status::Status;
@@ -65,15 +66,30 @@ pub async fn configure(
     Ok(buf)
 }
 
-/// Lit le flux du récepteur, découpe les trames RTCM et les diffuse à chaque caster.
+/// Destinations des trames RTCM reçues.
+pub struct Outputs<'a> {
+    /// Une file par caster ; `status.casters[i]` porte les compteurs du caster `i`.
+    pub casters: &'a [mpsc::Sender<Vec<u8>>],
+    /// Numéros relayés aux casters (`rtcm.messages`). Les autres trames numérotées
+    /// ne vont qu'à l'enregistreur ; les trames sans numéro sont relayées.
+    pub caster_messages: &'a [u16],
+    /// File de l'enregistreur RINEX, si l'enregistrement est actif.
+    pub recorder: Option<&'a mpsc::Sender<Vec<u8>>>,
+}
+
+/// Messages utiles au RINEX (observations MSM et éphémérides).
+fn is_rinex_message(message: u16) -> bool {
+    RINEX_OBS_MESSAGES.contains(&message) || RINEX_EPH_MESSAGES.contains(&message)
+}
+
+/// Lit le flux du récepteur, découpe les trames RTCM et les répartit entre les destinations.
 ///
-/// `sinks[i]` est la file du caster `i` ; `status.casters[i]` ses compteurs. Une file
-/// pleine n'arrête pas les autres casters : la trame est seulement comptée comme perdue.
-/// Ne retourne qu'en cas d'erreur (port fermé, tous les envois arrêtés).
+/// Une file pleine n'arrête pas les autres destinations : la trame est seulement comptée
+/// comme perdue. Ne retourne qu'en cas d'erreur (port fermé, tous les casters arrêtés).
 pub async fn forward_rtcm(
     link: &mut ReceiverLink,
     leftover: &[u8],
-    sinks: &[mpsc::Sender<Vec<u8>>],
+    out: &Outputs<'_>,
     status: &Status,
 ) -> Result<()> {
     let mut framer = Framer::new();
@@ -88,8 +104,9 @@ pub async fn forward_rtcm(
             status
                 .frames_received
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            status.count_message(frame.message_type());
-            fan_out(&frame.bytes, sinks, status)?;
+            let message = frame.message_type();
+            status.count_message(message);
+            fan_out(&frame.bytes, message, out, status)?;
         }
         let chunk = link
             .rx
@@ -128,10 +145,29 @@ fn apply_nmea(lines: &mut Lines, data: &[u8], status: &Status) {
     }
 }
 
-/// Copie une trame vers chaque caster encore vivant.
-fn fan_out(frame: &[u8], sinks: &[mpsc::Sender<Vec<u8>>], status: &Status) -> Result<()> {
+/// Copie une trame vers l'enregistreur (si la trame lui est utile) et vers chaque caster
+/// encore vivant (si son numéro est relayé).
+fn fan_out(
+    frame: &[u8],
+    message: Option<u16>,
+    out: &Outputs<'_>,
+    status: &Status,
+) -> Result<()> {
+    if let Some(recorder) = out.recorder {
+        if message.is_some_and(is_rinex_message) {
+            if let Err(mpsc::error::TrySendError::Full(_)) = recorder.try_send(frame.to_vec()) {
+                status
+                    .rinex
+                    .frames_dropped
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+    }
+    if !message.is_none_or(|m| out.caster_messages.contains(&m)) {
+        return Ok(());
+    }
     let mut alive = 0usize;
-    for (sink, caster) in sinks.iter().zip(&status.casters) {
+    for (sink, caster) in out.casters.iter().zip(&status.casters) {
         match sink.try_send(frame.to_vec()) {
             Ok(()) => alive += 1,
             Err(mpsc::error::TrySendError::Full(_)) => {
@@ -270,7 +306,8 @@ mod tests {
         let f1 = rtcm::encode(&[0x3E, 0xD0, 0x00, 0x01]);
         let st = status.clone();
         let task = tokio::spawn(async move {
-            let _ = forward_rtcm(&mut link, &[], &sinks, &st).await;
+            let out = Outputs { casters: &sinks, caster_messages: &[1005], recorder: None };
+            let _ = forward_rtcm(&mut link, &[], &out, &st).await;
         });
         dev.send(f1.clone()).await.unwrap();
 
@@ -293,6 +330,44 @@ mod tests {
         format!("${body}*{:02X}\r\n", nmea::checksum(body)).into_bytes()
     }
 
+    /// Les éphémérides (1019) n'arrivent qu'à l'enregistreur ; le 1005 va aux deux.
+    #[tokio::test]
+    async fn rinex_messages_reach_only_the_recorder() {
+        let (mut link, dev, mut seen) = fake_device();
+        configure(
+            &mut link,
+            &["SAVECONFIG".to_string()],
+            Duration::from_secs(2),
+        )
+        .await
+        .unwrap();
+        assert_eq!(seen.recv().await.unwrap(), "SAVECONFIG");
+
+        let status = status_for(1);
+        let (caster_tx, mut caster_rx) = mpsc::channel::<Vec<u8>>(16);
+        let (rec_tx, mut rec_rx) = mpsc::channel::<Vec<u8>>(16);
+        let st = status.clone();
+        let task = tokio::spawn(async move {
+            let out = Outputs {
+                casters: &[caster_tx],
+                caster_messages: &[1005],
+                recorder: Some(&rec_tx),
+            };
+            let _ = forward_rtcm(&mut link, &[], &out, &st).await;
+        });
+
+        let eph = rtcm::encode(&[0x3F, 0xB0, 0x00, 0x01]); // 1019
+        let pos = rtcm::encode(&[0x3E, 0xD0, 0x00, 0x01]); // 1005
+        dev.send(eph.clone()).await.unwrap();
+        dev.send(pos.clone()).await.unwrap();
+
+        assert_eq!(rec_rx.recv().await.unwrap(), eph);
+        // Premier message reçu par le caster : le 1005, l'éphéméride n'y est jamais passée.
+        assert_eq!(caster_rx.recv().await.unwrap(), pos);
+        assert_eq!(status.rinex.frames_dropped.load(std::sync::atomic::Ordering::Relaxed), 0);
+        task.abort();
+    }
+
     #[tokio::test]
     async fn nmea_in_stream_updates_position_and_satellites() {
         let (mut link, dev, mut seen) = fake_device();
@@ -309,7 +384,8 @@ mod tests {
         let (tx, _rx) = mpsc::channel::<Vec<u8>>(16);
         let st = status.clone();
         let task = tokio::spawn(async move {
-            let _ = forward_rtcm(&mut link, &[], &[tx], &st).await;
+            let out = Outputs { casters: &[tx], caster_messages: &[1005], recorder: None };
+            let _ = forward_rtcm(&mut link, &[], &out, &st).await;
         });
         // Une trame RTCM entre deux phrases NMEA : le tout doit être bien séparé.
         dev.send(sentence(
@@ -357,7 +433,12 @@ mod tests {
         let (fast_tx, mut fast_rx) = mpsc::channel::<Vec<u8>>(16);
         let st = status.clone();
         let task = tokio::spawn(async move {
-            let _ = forward_rtcm(&mut link, &[], &[slow_tx, fast_tx], &st).await;
+            let out = Outputs {
+                casters: &[slow_tx, fast_tx],
+                caster_messages: &[1005],
+                recorder: None,
+            };
+            let _ = forward_rtcm(&mut link, &[], &out, &st).await;
         });
 
         let frame = rtcm::encode(&[0x3E, 0xD0, 0x00, 0x01]);

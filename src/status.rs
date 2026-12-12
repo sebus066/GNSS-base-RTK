@@ -20,7 +20,29 @@ pub struct Status {
     pub frames_received: AtomicU64,
     pub crc_errors: AtomicU64,
     pub casters: Vec<Arc<CasterStatus>>,
+    pub rinex: RinexStatus,
     details: Mutex<Details>,
+}
+
+/// État de l'enregistrement RINEX.
+#[derive(Debug, Default)]
+pub struct RinexStatus {
+    pub enabled: AtomicBool,
+    /// Trames utiles au RINEX non écrites car la file de l'enregistreur était pleine.
+    pub frames_dropped: AtomicU64,
+    /// Messages RTCM reçus mais impossibles à décoder.
+    pub decode_errors: AtomicU64,
+    pub epochs_written: AtomicU64,
+    pub ephemerides_written: AtomicU64,
+    /// Échecs d'écriture ou d'ouverture de fichier.
+    pub write_errors: AtomicU64,
+    details: Mutex<RinexDetails>,
+}
+
+#[derive(Debug, Default)]
+struct RinexDetails {
+    current_file: Option<String>,
+    last_error: Option<String>,
 }
 
 #[derive(Debug)]
@@ -63,6 +85,19 @@ pub struct Snapshot {
     pub position: Option<Gga>,
     pub satellites: BTreeMap<String, SatInfo>,
     pub casters: Vec<CasterSnapshot>,
+    pub rinex: RinexSnapshot,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct RinexSnapshot {
+    pub enabled: bool,
+    pub current_file: Option<String>,
+    pub epochs_written: u64,
+    pub ephemerides_written: u64,
+    pub frames_dropped: u64,
+    pub decode_errors: u64,
+    pub write_errors: u64,
+    pub last_error: Option<String>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -89,6 +124,7 @@ impl Status {
                 .iter()
                 .map(|(label, mount)| Arc::new(CasterStatus::new(label, mount)))
                 .collect(),
+            rinex: RinexStatus::default(),
             details: Mutex::new(Details::default()),
         }
     }
@@ -107,6 +143,20 @@ impl Status {
         if let Some(m) = message {
             *self.details().messages.entry(m).or_insert(0) += 1;
         }
+    }
+
+    /// Fichier RINEX en cours d'écriture (`None` si aucun).
+    pub fn set_rinex_file(&self, file: Option<String>) {
+        self.rinex_details().current_file = file;
+    }
+
+    /// Dernière erreur d'enregistrement RINEX.
+    pub fn set_rinex_error(&self, message: impl Into<String>) {
+        self.rinex_details().last_error = Some(message.into());
+    }
+
+    fn rinex_details(&self) -> MutexGuard<'_, RinexDetails> {
+        self.rinex.details.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Dernière position connue (phrase GGA).
@@ -134,6 +184,22 @@ impl Status {
             position: details.position.clone(),
             satellites: details.satellites.clone(),
             casters: self.casters.iter().map(|c| c.snapshot()).collect(),
+            rinex: self.rinex_snapshot(),
+        }
+    }
+
+    fn rinex_snapshot(&self) -> RinexSnapshot {
+        let r = &self.rinex;
+        let details = self.rinex_details();
+        RinexSnapshot {
+            enabled: r.enabled.load(Ordering::Relaxed),
+            current_file: details.current_file.clone(),
+            epochs_written: r.epochs_written.load(Ordering::Relaxed),
+            ephemerides_written: r.ephemerides_written.load(Ordering::Relaxed),
+            frames_dropped: r.frames_dropped.load(Ordering::Relaxed),
+            decode_errors: r.decode_errors.load(Ordering::Relaxed),
+            write_errors: r.write_errors.load(Ordering::Relaxed),
+            last_error: details.last_error.clone(),
         }
     }
 }

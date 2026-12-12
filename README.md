@@ -46,10 +46,21 @@ n'affichent jamais le mot de passe. `RUST_LOG` n'est pas géré : le niveau est 
   envoi. En v2 le flux est en `chunked`. En cas de coupure, nouvelle tentative avec un délai
   de 1 s doublé jusqu'à 30 s. Le port série est rouvert et reconfiguré de la même façon (5 s entre deux essais).
 - `um980.rs` construit les commandes et lit les acquittements.
+- `recorder.rs` écrit le RINEX 3.04 (voir la section suivante) dans une tâche à part, alimentée
+  par une file bornée de 256 trames. Le relais RTCM ne l'attend jamais.
 
 ## Tests
 
-`cargo test` lance 30 tests :
+`cargo test` lance 95 tests :
+
+- RINEX : en-tête (colonnes 61 à 80), lignes SYS, nom de fichier, bloc d'époque,
+  champs D19.12 des éphémérides, enregistrement GPS sur 8 lignes, GLONASS sur 4 lignes.
+  Enregistreur : nom de fichier, en-tête et un bloc d'observations (trames MSM7 synthétiques),
+  rotation à minuit UTC (23:59:59, 00:00:00, 00:00:01 donnent deux fichiers), désactivation
+  complète quand `enabled = false`.
+- Décodage : MSM7 (1077, 1087, 1097, 1127), éphémérides 1019, 1020, 1042, 1044, 1046,
+  bits signés et valeurs invalides, temps GPS/BDT/GLONASS.
+- Relais : les messages RINEX ne vont qu'à l'enregistreur, jamais aux casters.
 
 - RTCM : CRC-24Q (valeur de contrôle `0xCDE703` pour « 123456789 »), trames coupées octet par
   octet, bruit avant trame, CRC corrompu suivi d'une trame valide, préambule dans la charge utile.
@@ -85,6 +96,48 @@ n'affichent jamais le mot de passe. `RUST_LOG` n'est pas géré : le niveau est 
    stable (`/dev/serial/by-id/...`) est recommandé.
 8. **Charge** : le binaire est léger, mais la charge réelle du Pi et les pertes de trames
    (log « file d'envoi pleine ») sont à observer en conditions réelles.
+9. **Enregistrement RINEX, rien n'a été testé sur matériel.** À vérifier sur la carte :
+   - la syntaxe des commandes `RTCM1019`, `RTCM1020`, `RTCM1042`, `RTCM1044`, `RTCM1046` et
+     `RTCM1077`/`1087`/`1097`/`1127` avec le port et la période réels ;
+   - que le UM980 émet bien ces messages, et à quelle période pour les éphémérides (30 s) ;
+   - les bits des éphémérides : écrits de mémoire d'après les ICD GPS, GLONASS, BDS et Galileo,
+     **non vérifiés contre la RTCM 10403.3** (les tableaux de bits n'ont pas été trouvés en ligne) ;
+   - les identifiants de signaux MSM (`sig_id`) et l'ordre des champs : même remarque ;
+   - la table des identifiants de signaux MSM ci-dessus (codes RINEX) ;
+   - l'heure GLONASS dans MSM (UTC + 3 h) et le numéro de semaine BeiDou ;
+   - la validité du RINEX 3.04 produit : à faire passer dans RTKLIB (`convbin`, `rnx2rtkp`) et
+     dans CSRS-PPP ;
+   - la rotation réelle à minuit UTC, et le redémarrage en cours de période (reprise en ajout) ;
+   - le nom d'intervalle : `01S` pour un RTCM à 1 Hz, tiré de `rtcm.period_s` (un exemple de
+     nommage indiquait `30S`, mais le nom suit la période réelle) ;
+   - le format des lignes d'observations : cinq observations par ligne, comme dans le RINEX 3.04 ;
+   - la précision de l'heure système sur le Pi (voir plus haut).
+
+## Enregistrement RINEX 3.04 (post-traitement)
+
+Désactivé par défaut. Dans `[rinex]` : `enabled = true`, `period_hours` (24 ou 48), `directory`
+(chemin absolu, créé au besoin) et `country` (3 lettres ISO, `FRA` par défaut `XXX`). Le
+`[station]` donne le marqueur (4 premiers caractères alphanumériques, complétés par `X`) et la
+position de référence (si renseignée, `APPROX POSITION XYZ` est écrit).
+
+- Observations : messages MSM7 1077, 1087, 1097, 1127, un fichier `MO` par période. Chaque époque
+  est écrite avec des `C`, `L` et `S` par signal. Codes RINEX retenus (table `src/gnss.rs`) :
+  GPS `1C 2C 2W 5Q`, GLONASS `1C 1P 2C 2P`, Galileo `1C 5Q 7Q`, BeiDou `2I 7I`. QZSS n'est pas
+  écrit en observations (aucune table de signaux).
+- Navigation : éphémérides 1019, 1020, 1042, 1044, 1046, un fichier `MN` par période. Une
+  éphéméride identique à la précédente (rediffusion toutes les 30 s) n'est pas réécrite.
+- Nom de fichier RINEX 3 : `BASE00FRA_R_<AAAADDDHHMM>_01D_01S_MO.rnx`, l'heure étant le début
+  de la période en UTC (minuit). Un fichier déjà commencé est repris en ajout, sans second en-tête.
+- Le récepteur reçoit les messages supplémentaires nécessaires (MSM et éphémérides, ces dernières
+  toutes les 30 s), mais ils ne sont pas relayés aux casters : seuls les numéros de `rtcm.messages`
+  le sont.
+- Dates : les messages RTCM ne donnent que l'heure dans la semaine. La date est retrouvée en
+  prenant l'instant le plus proche de l'horloge du système. **Le Raspberry Pi doit avoir une
+  heure juste** (NTP ou horloge temps réel) ; sans cela les dates sont fausses.
+- Erreurs : trames perdues (file pleine), messages non décodés, erreurs d'écriture ; tout est compté
+  et affiché sur la page d'état, sans interrompre la diffusion RTCM.
+- Indicateur LLI : bit 0 mis quand le compteur de verrouillage repart à zéro, bit 1 quand le
+  demi-cycle est ambigu. C'est une heuristique, pas le calcul du récepteur.
 
 ## Plusieurs casters (jusqu'à 3)
 

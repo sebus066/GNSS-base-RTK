@@ -8,7 +8,10 @@
 //! référence des commandes Unicore n'a pas pu être consulté depuis cet environnement :
 //! à valider sur la carte avant mise en service (voir README).
 
-use crate::config::{BaseMode, ReceiverConfig, RtcmConfig};
+use crate::config::{
+    BaseMode, ReceiverConfig, RtcmConfig, RINEX_EPH_MESSAGES, RINEX_EPH_PERIOD_S,
+    RINEX_OBS_MESSAGES,
+};
 
 const ACK_MARKER: &[u8] = b"$command,";
 
@@ -34,16 +37,33 @@ pub fn rtcm_command(message: u16, port: &str, period_s: f64) -> String {
 }
 
 /// Liste complète des commandes de configuration, dans l'ordre d'envoi.
+///
+/// Si l'enregistrement RINEX est actif, les messages d'observations MSM et les
+/// éphémérides sont aussi demandés (ceux qui ne figurent pas déjà dans `rtcm.messages`).
+/// Ils ne sont pas relayés aux casters : voir `receiver::Outputs`.
 pub fn configuration_commands(
     receiver: &ReceiverConfig,
     base: &BaseMode,
     rtcm: &RtcmConfig,
+    rinex_enabled: bool,
 ) -> Vec<String> {
     let mut cmds: Vec<String> = rtcm
         .messages
         .iter()
         .map(|m| rtcm_command(*m, &receiver.rtcm_port, rtcm.period_s))
         .collect();
+    if rinex_enabled {
+        for m in RINEX_OBS_MESSAGES {
+            if !rtcm.messages.contains(&m) {
+                cmds.push(rtcm_command(m, &receiver.rtcm_port, rtcm.period_s));
+            }
+        }
+        for m in RINEX_EPH_MESSAGES {
+            if !rtcm.messages.contains(&m) {
+                cmds.push(rtcm_command(m, &receiver.rtcm_port, RINEX_EPH_PERIOD_S));
+            }
+        }
+    }
     cmds.push(mode_base_command(base));
     if receiver.save_config {
         cmds.push("SAVECONFIG".to_string());
@@ -167,7 +187,7 @@ mod tests {
             vertical_accuracy_m: 2.5,
         };
         let rtcm = RtcmConfig::default();
-        let cmds = configuration_commands(&receiver, &base, &rtcm);
+        let cmds = configuration_commands(&receiver, &base, &rtcm, false);
         assert_eq!(
             cmds,
             vec![
@@ -181,6 +201,34 @@ mod tests {
                 "SAVECONFIG",
             ]
         );
+    }
+
+    #[test]
+    fn rinex_adds_msm_and_ephemeris_messages_once() {
+        let receiver = ReceiverConfig {
+            port: "p".into(),
+            baud: 1,
+            rtcm_port: "COM2".into(),
+            save_config: false,
+            command_timeout_ms: 1,
+            nmea: false,
+            nmea_messages: vec![],
+            receiver_model: String::new(),
+            antenna_model: String::new(),
+        };
+        let base = BaseMode::Fixed {
+            latitude: 0.0,
+            longitude: 0.0,
+            height_m: 0.0,
+        };
+        let cmds = configuration_commands(&receiver, &base, &RtcmConfig::default(), true);
+        // Les MSM figurent déjà dans la liste par défaut : pas de doublon.
+        assert_eq!(cmds.iter().filter(|c| c.starts_with("RTCM1077 ")).count(), 1);
+        assert!(cmds.contains(&"RTCM1019 COM2 30".to_string()));
+        assert!(cmds.contains(&"RTCM1046 COM2 30".to_string()));
+        assert!(cmds.contains(&"RTCM1005 COM2 1".to_string()));
+        // 6 messages par défaut + 5 éphémérides + MODE BASE (SAVECONFIG désactivé).
+        assert_eq!(cmds.len(), 6 + 5 + 1);
     }
 
     #[test]
@@ -201,7 +249,7 @@ mod tests {
             longitude: 0.0,
             height_m: 0.0,
         };
-        let cmds = configuration_commands(&receiver, &base, &RtcmConfig::default());
+        let cmds = configuration_commands(&receiver, &base, &RtcmConfig::default(), false);
         assert_eq!(cmds.last().unwrap(), "MODE BASE 0 0 0");
     }
 

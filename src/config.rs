@@ -38,7 +38,17 @@ pub struct RinexConfig {
     /// Dossier de destination sur la machine (chemin absolu).
     #[serde(default = "default_rinex_dir")]
     pub directory: String,
+    /// Code pays ISO 3166-1 alpha-3 (3 lettres majuscules), 3e partie du nom de fichier.
+    #[serde(default = "default_rinex_country")]
+    pub country: String,
 }
+
+/// Messages RTCM d'observations ajoutés à la sortie du récepteur pour le RINEX.
+pub const RINEX_OBS_MESSAGES: [u16; 4] = [1077, 1087, 1097, 1127];
+/// Messages RTCM d'éphémérides (GPS, GLONASS, BeiDou, QZSS, Galileo I/NAV).
+pub const RINEX_EPH_MESSAGES: [u16; 5] = [1019, 1020, 1042, 1044, 1046];
+/// Période d'émission des éphémérides demandée au récepteur, en secondes.
+pub const RINEX_EPH_PERIOD_S: f64 = 30.0;
 
 impl Default for RinexConfig {
     fn default() -> Self {
@@ -46,6 +56,7 @@ impl Default for RinexConfig {
             enabled: false,
             period_hours: default_rinex_period(),
             directory: default_rinex_dir(),
+            country: default_rinex_country(),
         }
     }
 }
@@ -298,6 +309,10 @@ impl Config {
         if !matches!(self.rinex.period_hours, 24 | 48) {
             bail!("rinex.period_hours doit valoir 24 ou 48");
         }
+        let country = &self.rinex.country;
+        if country.len() != 3 || !country.bytes().all(|b| b.is_ascii_uppercase()) {
+            bail!("rinex.country doit être 3 lettres majuscules (ex. FRA)");
+        }
         if !self.rinex.directory.starts_with('/') {
             bail!("rinex.directory doit être un chemin absolu (ex. /home/pi/rinex)");
         }
@@ -373,6 +388,10 @@ fn default_listen() -> String {
 fn default_rinex_period() -> u32 {
     24
 }
+fn default_rinex_country() -> String {
+    "XXX".to_string()
+}
+
 fn default_rinex_dir() -> String {
     "/home/pi/rinex".to_string()
 }

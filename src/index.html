@@ -63,6 +63,18 @@
     for (const [name, sat] of sats) {
       out.push(row('Satellites ' + name, sat.in_view + ' en vue' + (sat.snr_avg !== null ? ' · SNR moyen ' + sat.snr_avg.toFixed(1) + ' dB-Hz' : '')));
     }
+    const r = s.rinex;
+    if (r.enabled) {
+      out.push(row('RINEX : fichier en cours', r.current_file || 'aucun pour l’instant', r.current_file ? 'mono' : 'warn'));
+      out.push(row('RINEX : époques écrites', String(r.epochs_written)));
+      out.push(row('RINEX : éphémérides écrites', String(r.ephemerides_written)));
+      out.push(row('RINEX : trames perdues (file pleine)', String(r.frames_dropped), r.frames_dropped ? 'warn' : ''));
+      out.push(row('RINEX : messages non décodés', String(r.decode_errors), r.decode_errors ? 'warn' : ''));
+      out.push(row('RINEX : erreurs d’écriture', String(r.write_errors), r.write_errors ? 'ko' : ''));
+      out.push(row('RINEX : dernière erreur', r.last_error || 'aucune', r.last_error ? 'warn' : ''));
+    } else {
+      out.push(row('RINEX', 'désactivé'));
+    }
     s.casters.forEach((c, i) => {
       out.push(row('Caster ' + (i + 1) + ' : ' + c.caster + ' → ' + c.mountpoint, c.connected ? 'connecté' : 'déconnecté', c.connected ? 'ok' : 'ko'));
       out.push(row('   Échecs / coupures', String(c.failures), c.failures ? 'warn' : ''));

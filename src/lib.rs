@@ -1,10 +1,17 @@
 //! RTKbase-rs : configure un récepteur UM980 en station de base, lit son flux RTCM3
 //! et le envoie à un caster NTRIP (mode source, NTRIP v1 `SOURCE` ou v2 `POST`).
 
+pub mod bits;
 pub mod config;
+pub mod ephemeris;
+pub mod gnss;
+pub mod gnss_time;
+pub mod msm;
 pub mod nmea;
 pub mod ntrip;
 pub mod receiver;
+pub mod recorder;
+pub mod rinex;
 pub mod rtcm;
 pub mod serial;
 pub mod status;

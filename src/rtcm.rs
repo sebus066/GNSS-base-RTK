@@ -50,6 +50,15 @@ impl Frame {
         }
         Some(((payload[0] as u16) << 4) | ((payload[1] as u16) >> 4))
     }
+
+    /// Charge utile seule (sans préambule, longueur ni CRC).
+    pub fn payload(&self) -> &[u8] {
+        let len = self.bytes.len();
+        if len < 6 {
+            return &[];
+        }
+        &self.bytes[3..len - 3]
+    }
 }
 
 /// Découpe un flux d'octets en trames RTCM.

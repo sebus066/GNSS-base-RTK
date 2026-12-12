@@ -1,0 +1,14 @@
+[Unit]
+Description=GNSS-base-RTK (station de base GNSS)
+After=network-online.target gnss-base-rtk-import-config.service
+Wants=network-online.target
+ConditionPathExists=/etc/gnss-base-rtk/gnss-base-rtk.toml
+
+[Service]
+ExecStart=/usr/local/bin/gnss-base-rtk /etc/gnss-base-rtk/gnss-base-rtk.toml
+WorkingDirectory=/var/lib/gnss-base-rtk
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

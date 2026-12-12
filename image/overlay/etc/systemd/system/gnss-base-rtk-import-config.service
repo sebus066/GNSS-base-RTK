@@ -1,0 +1,11 @@
+[Unit]
+Description=Import de la configuration GNSS-base-RTK depuis la partition boot
+DefaultDependencies=yes
+Before=gnss-base-rtk.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/gnss-base-rtk-import-config
+
+[Install]
+WantedBy=multi-user.target

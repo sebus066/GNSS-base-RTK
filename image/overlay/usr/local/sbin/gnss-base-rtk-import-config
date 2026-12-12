@@ -1,0 +1,21 @@
+#!/bin/bash
+# Importe gnss-base-rtk.toml depuis la partition boot (FAT) vers /etc, à chaque démarrage
+# où le fichier est présent. Le fichier source est supprimé après import pour ne pas laisser
+# le mot de passe de la base sur la partition FAT.
+set -eu
+
+DEST=/etc/gnss-base-rtk/gnss-base-rtk.toml
+
+for dir in /boot/firmware /boot; do
+    src="$dir/gnss-base-rtk.toml"
+    if [ -f "$src" ]; then
+        install -d -m 700 /etc/gnss-base-rtk
+        # Le dossier RINEX par défaut de l'exemple est remplacé par un chemin qui existe sur l'image.
+        sed 's#/home/pi/rinex#/var/lib/gnss-base-rtk/rinex#' "$src" > "$DEST.tmp"
+        install -m 600 "$DEST.tmp" "$DEST"
+        rm -f "$DEST.tmp" "$src"
+        echo "configuration importée depuis $src"
+        exit 0
+    fi
+done
+echo "aucun gnss-base-rtk.toml sur la partition boot : configuration inchangée"

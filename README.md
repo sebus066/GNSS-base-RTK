@@ -180,6 +180,12 @@ de la station. Elles sont enregistrées dans la configuration mais **ne sont pas
 récepteur** : la commande Unicore qui fixe ces informations n'est pas vérifiée. À confirmer dans le manuel
 des commandes avant de l'ajouter.
 
+## Simulation (test sans récepteur)
+
+`RTKBASE_SIMULATE=1 ./rtkbase-rs rtkbase.toml` remplit la page d'état avec une position et des satellites
+fictifs, sans ouvrir le port série. Les casters restent configurés et tentent de se connecter normalement.
+Ce mode sert uniquement à tester l'interface : il n'envoie aucun RTCM au caster.
+
 ## Satellites et position
 
 La page d'état affiche un radar de ciel (zénith au centre, horizon sur le bord, nord en haut), la liste

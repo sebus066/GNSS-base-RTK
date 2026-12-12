@@ -87,8 +87,23 @@ async fn main() -> Result<()> {
         )));
     }
 
+    let simulate = std::env::var("RTKBASE_SIMULATE").is_ok_and(|v| v == "1");
+    if simulate {
+        warn!("mode simulation : position et satellites fictifs, aucun port série utilisé");
+    }
+    let base = (
+        cfg.station.latitude.unwrap_or(48.853012),
+        cfg.station.longitude.unwrap_or(2.349014),
+        cfg.station.height_m.unwrap_or(35.0),
+    );
     tokio::select! {
-        () = supervise(&cfg, &sinks, recorder_tx.as_ref(), &status) => {}
+        () = async {
+            if simulate {
+                rtkbase_rs::simulate::run(status.clone(), base).await;
+            } else {
+                supervise(&cfg, &sinks, recorder_tx.as_ref(), &status).await;
+            }
+        } => {}
         res = tokio::signal::ctrl_c() => {
             res?;
             info!("arrêt demandé");

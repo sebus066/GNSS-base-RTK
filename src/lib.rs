@@ -14,6 +14,7 @@ pub mod recorder;
 pub mod rinex;
 pub mod rtcm;
 pub mod serial;
+pub mod simulate;
 pub mod status;
 pub mod um980;
 pub mod web;

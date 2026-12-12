@@ -158,6 +158,8 @@ mod tests {
             command_timeout_ms: 3000,
             nmea: false,
             nmea_messages: vec![],
+            receiver_model: String::new(),
+            antenna_model: String::new(),
         };
         let base = BaseMode::SurveyIn {
             seconds: 60,
@@ -191,6 +193,8 @@ mod tests {
             command_timeout_ms: 1,
             nmea: false,
             nmea_messages: vec![],
+            receiver_model: String::new(),
+            antenna_model: String::new(),
         };
         let base = BaseMode::Fixed {
             latitude: 0.0,
@@ -211,6 +215,8 @@ mod tests {
             command_timeout_ms: 1,
             nmea: true,
             nmea_messages: vec!["GNGGA".into(), "GPGSV".into()],
+            receiver_model: String::new(),
+            antenna_model: String::new(),
         };
         assert_eq!(
             nmea_commands(&receiver),

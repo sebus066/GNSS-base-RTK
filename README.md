@@ -120,6 +120,13 @@ ExecStart=/home/pi/rtkbase-rs /home/pi/rtkbase.toml
 Restart=always
 ```
 
+## Récepteur et antenne
+
+`receiver_model` et `antenna_model` (section `[receiver]`, éditables dans l'interface) décrivent le matériel
+de la station. Elles sont enregistrées dans la configuration mais **ne sont pas encore envoyées au
+récepteur** : la commande Unicore qui fixe ces informations n'est pas vérifiée. À confirmer dans le manuel
+des commandes avant de l'ajouter.
+
 ## Satellites et position
 
 La passerelle demande au récepteur les phrases NMEA listées dans `nmea_messages`, sur le port RTCM.

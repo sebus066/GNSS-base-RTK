@@ -58,6 +58,12 @@ pub struct ReceiverConfig {
     /// Phrases NMEA à demander, ex. `GNGGA`, `GPGSV`.
     #[serde(default = "default_nmea_messages")]
     pub nmea_messages: Vec<String>,
+    /// Modèle du récepteur, ex. `UM980` (information de station, RTKcast).
+    #[serde(default)]
+    pub receiver_model: String,
+    /// Type d'antenne, ex. `TRM59800.00 NONE` (information de station).
+    #[serde(default)]
+    pub antenna_model: String,
 }
 
 /// Mode de station de base : levé (survey-in) ou position fixe.
@@ -210,6 +216,9 @@ impl Config {
             }
         }
 
+        if self.receiver.receiver_model.len() > 64 || self.receiver.antenna_model.len() > 64 {
+            bail!("receiver : le modèle du récepteur et l'antenne ne doivent pas dépasser 64 caractères");
+        }
         if self.rtcm.messages.is_empty() {
             bail!("rtcm.messages est vide");
         }

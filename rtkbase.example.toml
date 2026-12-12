@@ -8,6 +8,8 @@ save_config = true           # SAVECONFIG après configuration
 nmea = true                  # demander position et satellites (phrases NMEA)
 nmea_messages = ["GNGGA", "GPGSV", "GLGSV", "GAGSV", "GBGSV"]
 command_timeout_ms = 3000
+receiver_model = "UM980"
+antenna_model = "TRM59800.00 NONE"   # type d'antenne exact
 
 [base]
 # Auto-relevé (survey-in) : la base calcule sa position puis émet.

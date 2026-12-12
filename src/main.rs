@@ -12,7 +12,7 @@ use gnss_base_rtk::config::Config;
 use gnss_base_rtk::ntrip::{self, Backoff};
 use gnss_base_rtk::status::Status;
 use gnss_base_rtk::web::{self, Control};
-use gnss_base_rtk::{receiver, recorder, serial, um980};
+use gnss_base_rtk::{driver, receiver, recorder, serial};
 
 const DEFAULT_CONFIG: &str = "gnss-base-rtk.toml";
 const RETRY_SERIAL: Duration = Duration::from_secs(5);
@@ -131,20 +131,30 @@ async fn supervise(
     recorder: Option<&mpsc::Sender<Vec<u8>>>,
     status: &Status,
 ) {
-    let commands =
-        um980::configuration_commands(&cfg.receiver, &cfg.base, &cfg.rtcm, cfg.rinex.enabled);
-    let nmea_commands = um980::nmea_commands(&cfg.receiver);
+    let plan = match driver::plan(cfg, cfg.rinex.enabled) {
+        Ok(plan) => plan,
+        Err(err) => {
+            error!(error = %format!("{err:#}"), "configuration du récepteur invalide");
+            return;
+        }
+    };
+    for warning in &plan.warnings {
+        warn!("{warning}");
+    }
+    let commands = plan.configuration;
+    let nmea_commands = plan.nmea;
+    let reply = plan.reply;
     let ack_timeout = Duration::from_millis(cfg.receiver.command_timeout_ms);
     loop {
         let outcome = async {
             let mut link = serial::open(&cfg.receiver)?;
             status.serial_open.store(true, Ordering::Relaxed);
-            let mut leftover = receiver::configure(&mut link, &commands, ack_timeout).await?;
+            let mut leftover = receiver::configure(&mut link, &commands, reply, ack_timeout).await?;
             status.configured.store(true, Ordering::Relaxed);
             info!("récepteur configuré en base, diffusion RTCM active");
             if !nmea_commands.is_empty() {
                 // Non fatal : un refus NMEA ne doit pas empêcher la diffusion RTCM.
-                match receiver::configure(&mut link, &nmea_commands, ack_timeout).await {
+                match receiver::configure(&mut link, &nmea_commands, reply, ack_timeout).await {
                     Ok(more) => leftover.extend(more),
                     Err(err) => {
                         let text = format!("{err:#}");

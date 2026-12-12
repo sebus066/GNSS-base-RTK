@@ -89,6 +89,25 @@ pub fn frame(command: &str) -> Vec<u8> {
     format!("{command}\r\n").into_bytes()
 }
 
+/// Commande prête à envoyer : trame, nom d'appariement et libellé pour les traces.
+pub fn command(text: &str) -> crate::receiver::Command {
+    crate::receiver::Command {
+        name: command_name(text),
+        frame: frame(text),
+        label: text.to_string(),
+    }
+}
+
+/// Lit le prochain acquittement `$command,...,response:` du tampon.
+pub fn take_reply(buf: &mut Vec<u8>) -> Option<(String, Ack)> {
+    while let Some(line) = take_ack_line(buf) {
+        if let Some(parsed) = parse_ack(&line) {
+            return Some(parsed);
+        }
+    }
+    None
+}
+
 /// Premier mot d'une commande, en majuscules (ex. `RTCM1005`), pour l'appariement.
 pub fn command_name(command: &str) -> String {
     command
@@ -171,6 +190,7 @@ mod tests {
     #[test]
     fn full_sequence_order_and_content() {
         let receiver = ReceiverConfig {
+            kind: Default::default(),
             port: "/dev/ttyACM0".into(),
             baud: 115_200,
             rtcm_port: "COM2".into(),
@@ -206,6 +226,7 @@ mod tests {
     #[test]
     fn rinex_adds_msm_and_ephemeris_messages_once() {
         let receiver = ReceiverConfig {
+            kind: Default::default(),
             port: "p".into(),
             baud: 1,
             rtcm_port: "COM2".into(),
@@ -237,6 +258,7 @@ mod tests {
     #[test]
     fn saveconfig_optional() {
         let receiver = ReceiverConfig {
+            kind: Default::default(),
             port: "p".into(),
             baud: 1,
             rtcm_port: "COM1".into(),
@@ -259,6 +281,7 @@ mod tests {
     #[test]
     fn nmea_commands_follow_config() {
         let mut receiver = ReceiverConfig {
+            kind: Default::default(),
             port: "p".into(),
             baud: 1,
             rtcm_port: "COM2".into(),

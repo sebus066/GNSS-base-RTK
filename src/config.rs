@@ -105,10 +105,28 @@ pub struct StatusConfig {
     pub password: String,
 }
 
-/// Port série du récepteur UM980.
+/// Famille de récepteur GNSS : détermine les commandes de configuration envoyées.
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub enum ReceiverKind {
+    /// Unicore UM980 : commandes texte (`MODE BASE`, `RTCM1005 COM2 1`).
+    #[default]
+    #[serde(rename = "um980")]
+    Um980,
+    /// u-blox ZED-F9P : messages binaires UBX-CFG-VALSET.
+    #[serde(rename = "zed-f9p")]
+    ZedF9p,
+    /// Septentrio mosaic-X5 : commandes texte CLI (sous-ensemble, voir README).
+    #[serde(rename = "mosaic-x5")]
+    MosaicX5,
+}
+
+/// Port série du récepteur.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReceiverConfig {
+    /// Famille du récepteur : `um980`, `zed-f9p` ou `mosaic-x5`.
+    #[serde(default)]
+    pub kind: ReceiverKind,
     /// Port série, typiquement `/dev/ttyACM0`.
     pub port: String,
     #[serde(default = "default_baud")]
@@ -240,6 +258,26 @@ impl Config {
         let r = &self.receiver;
         if r.port.trim().is_empty() {
             bail!("receiver.port est vide");
+        }
+        let port = r.rtcm_port.to_ascii_uppercase();
+        match r.kind {
+            ReceiverKind::Um980 => {}
+            ReceiverKind::ZedF9p => {
+                if port != "USB" && port != "UART1" {
+                    bail!(
+                        "receiver.rtcm_port doit être USB ou UART1 pour zed-f9p (valeur : {})",
+                        r.rtcm_port
+                    );
+                }
+            }
+            ReceiverKind::MosaicX5 => {
+                if !matches!(port.as_str(), "COM1" | "COM2" | "COM3" | "COM4" | "USB1") {
+                    bail!("receiver.rtcm_port doit être COM1 à COM4 ou USB1 pour mosaic-x5 (valeur : {})", r.rtcm_port);
+                }
+                if matches!(self.base, BaseMode::Fixed { .. }) {
+                    bail!("la position fixe n'est pas prise en charge pour mosaic-x5 : utilisez le survey-in");
+                }
+            }
         }
         if r.baud == 0 {
             bail!("receiver.baud doit être > 0");

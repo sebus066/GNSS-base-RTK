@@ -1,7 +1,8 @@
 # GNSS-base-RTK
 
-Logiciel de base GNSS en Rust pour un récepteur **UM980** (Unicore) branché en USB sur un
-Raspberry Pi Zero 2 W. Il remplace RTKBase pour un cas limité :
+Logiciel de base GNSS en Rust pour un récepteur **UM980** (Unicore), **ZED-F9P** (u-blox) ou
+**mosaic-X5** (Septentrio) branché en USB sur un Raspberry Pi Zero 2 W. Le choix se fait par
+`kind` dans `[receiver]`. Il remplace RTKBase pour un cas limité :
 
 1. ouvre le port série du récepteur (`/dev/ttyACM0` par défaut) ;
 2. configure la station de base : survey-in ou position fixe, et les messages RTCM à 1 Hz
@@ -73,6 +74,12 @@ n'affichent jamais le mot de passe. `RUST_LOG` n'est pas géré : le niveau est 
   reconnexion après un `403`.
 
 ## À vérifier sur la vraie carte (non testé ici, pas de matériel)
+
+Pour le ZED-F9P et le mosaic-X5, ajouter à la liste ci-dessous :
+
+- ZED-F9P : que le RTCM sort bien sur le port choisi (`USB` ou `UART1`) et que les acquittements UBX-ACK-ACK arrivent ; vérifier la sauvegarde (couche flash) après redémarrage.
+- mosaic-X5 : le format exact des réponses (`$R: commande` / `$R? commande`), que `setDataInOut, COM2, , RTCMv3+NMEA` est accepté, et quels messages RTCM sortent réellement.
+
 
 1. **Syntaxe des commandes UM980.** Je n'ai pas pu consulter le *Reference Commands Manual* Unicore :
    le téléchargement échoue avec une erreur de certificat TLS, et le PDF de manuel utilisateur
@@ -172,6 +179,32 @@ réécrit à chaque enregistrement : les commentaires du fichier d'origine ne so
 ExecStart=/home/pi/gnss-base-rtk /home/pi/gnss-base-rtk.toml
 Restart=always
 ```
+
+## Récepteurs compatibles
+
+Le champ `kind` de `[receiver]` choisit la famille. Le relais RTCM, les casters, la page
+d'état et le RINEX sont communs ; seules les commandes envoyées au démarrage changent.
+
+| `kind` | Port `rtcm_port` | Ce qui est envoyé | Statut |
+|---|---|---|---|
+| `um980` (défaut) | `COM2` | commandes texte `MODE BASE`, `RTCMxxxx`, `SAVECONFIG`, NMEA | syntaxe **non confirmée** sur le manuel Unicore |
+| `zed-f9p` | `USB` ou `UART1` | trames binaires UBX-CFG-VALSET (survey-in, position fixe, RTCM, NMEA, sauvegarde) | clés et identifiants **vérifiés** dans le manuel d'interface u-blox ZED-F9P ; la trame d'exemple de la note « Moving base » est reproduite octet pour octet dans les tests |
+| `mosaic-x5` | `COM2` (ou COM1 à COM4, USB1) | commandes CLI `setDataInOut`, `setNMEAOutput`, `setPVTMode, Static` | sous-ensemble d'une configuration publiée par ArduSimple (FW 4.15) ; **format des réponses `$R:` non confirmé** |
+
+Limites connues par famille (signalées dans les journaux au démarrage) :
+
+- **ZED-F9P** : le message 1033 (descripteurs d'antenne) n'a pas de sortie RTCM : il est ignoré,
+  donc le type d'antenne n'est pas transmis au caster. Les éphémérides RTCM (1019, 1020, 1042,
+  1044, 1046) ne sont pas disponibles : le fichier de navigation RINEX reste vide. La précision
+  verticale du survey-in est ignorée (une seule précision). La période RTCM est comptée en
+  époques (1 Hz par défaut).
+- **mosaic-X5** : survey-in en mode automatique seulement (durée et précision non réglables ici),
+  position fixe refusée à la validation, liste des messages RTCM non réglable (le récepteur envoie
+  ses messages par défaut), pas de sauvegarde (`SAVECONFIG`) pour l'instant.
+- **UM980** : comportement inchangé.
+
+Un récepteur non listé ici n'est pas pris en charge : il faut un pilote dédié (`src/zed.rs` et
+`src/mosaic.rs` servent de modèles).
 
 ## Récepteur et antenne
 

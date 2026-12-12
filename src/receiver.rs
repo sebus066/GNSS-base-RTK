@@ -14,7 +14,7 @@ use crate::config::{RINEX_EPH_MESSAGES, RINEX_OBS_MESSAGES};
 use crate::nmea::{self, Lines, Sentence};
 use crate::rtcm::Framer;
 use crate::status::Status;
-use crate::um980::{self, Ack};
+use crate::um980::Ack;
 
 /// Octets lus depuis le récepteur (`rx`) et octets à lui envoyer (`tx`).
 pub struct ReceiverLink {
@@ -22,35 +22,47 @@ pub struct ReceiverLink {
     pub tx: mpsc::Sender<Vec<u8>>,
 }
 
+/// Commande à envoyer au récepteur : trame sur le fil, nom d'appariement, libellé.
+#[derive(Debug, Clone)]
+pub struct Command {
+    /// Nom que le récepteur répète dans son acquittement (ex. `RTCM1005`, `setdatainout`).
+    pub name: String,
+    /// Octets exacts à écrire sur le port (texte CRLF ou trame binaire UBX).
+    pub frame: Vec<u8>,
+    /// Texte lisible pour les traces et les erreurs.
+    pub label: String,
+}
+
+/// Lit le prochain acquittement du tampon : (nom de la commande acquittée, résultat).
+pub type ReplyParser = fn(&mut Vec<u8>) -> Option<(String, Ack)>;
+
 /// Envoie chaque commande et attend son acquittement avant la suivante.
 /// Renvoie les octets reçus qui ne faisaient pas partie des acquittements (début du flux RTCM).
 pub async fn configure(
     link: &mut ReceiverLink,
-    commands: &[String],
+    commands: &[Command],
+    reply: ReplyParser,
     ack_timeout: Duration,
 ) -> Result<Vec<u8>> {
     let mut buf = Vec::new();
     for cmd in commands {
         link.tx
-            .send(um980::frame(cmd))
+            .send(cmd.frame.clone())
             .await
             .map_err(|_| anyhow!("port série fermé"))?;
-        let name = um980::command_name(cmd);
         let deadline = Instant::now() + ack_timeout;
 
         let ack = loop {
-            if let Some(line) = um980::take_ack_line(&mut buf) {
-                if let Some((got, ack)) = um980::parse_ack(&line) {
-                    if got == name {
-                        break ack;
-                    }
-                    warn!(line, "acquittement inattendu, ignoré");
+            if let Some((got, ack)) = reply(&mut buf) {
+                if got == cmd.name {
+                    break ack;
                 }
+                warn!(reply = %got, "acquittement inattendu, ignoré");
                 continue;
             }
             let chunk = timeout_at(deadline, link.rx.recv())
                 .await
-                .with_context(|| format!("pas d'acquittement pour `{cmd}`"))?
+                .with_context(|| format!("pas d'acquittement pour `{}`", cmd.label))?
                 .ok_or_else(|| anyhow!("port série fermé"))?;
             buf.extend_from_slice(&chunk);
             if buf.len() > 64 * 1024 {
@@ -59,8 +71,8 @@ pub async fn configure(
         };
 
         match ack {
-            Ack::Ok => info!(command = %cmd, "acquittée"),
-            Ack::Error(reason) => bail!("le récepteur a refusé `{cmd}` : {reason}"),
+            Ack::Ok => info!(command = %cmd.label, "acquittée"),
+            Ack::Error(reason) => bail!("le récepteur a refusé `{}` : {reason}", cmd.label),
         }
     }
     Ok(buf)
@@ -194,6 +206,7 @@ fn fan_out(frame: &[u8], message: Option<u16>, out: &Outputs<'_>, status: &Statu
 mod tests {
     use super::*;
     use crate::rtcm;
+    use crate::um980;
     use std::sync::Arc;
 
     /// Faux récepteur : répond `OK` à chaque commande, sauf `MODE BASE BAD` (erreur).
@@ -242,10 +255,10 @@ mod tests {
     async fn configure_sends_commands_in_order_and_waits_for_acks() {
         let (mut link, _dev, mut seen) = fake_device();
         let cmds = vec![
-            "RTCM1005 COM2 1".to_string(),
-            "MODE BASE TIME 60 2 2.5".to_string(),
+            um980::command("RTCM1005 COM2 1"),
+            um980::command("MODE BASE TIME 60 2 2.5"),
         ];
-        configure(&mut link, &cmds, Duration::from_secs(2))
+        configure(&mut link, &cmds, um980::take_reply, Duration::from_secs(2))
             .await
             .unwrap();
         assert_eq!(seen.recv().await.unwrap(), "RTCM1005 COM2 1");
@@ -257,7 +270,8 @@ mod tests {
         let (mut link, _dev, _seen) = fake_device();
         let err = configure(
             &mut link,
-            &["MODE BASE BAD".to_string()],
+            &[um980::command("MODE BASE BAD")],
+            um980::take_reply,
             Duration::from_secs(2),
         )
         .await
@@ -273,7 +287,8 @@ mod tests {
         let mut link = ReceiverLink { rx, tx };
         let err = configure(
             &mut link,
-            &["SAVECONFIG".to_string()],
+            &[um980::command("SAVECONFIG")],
+            um980::take_reply,
             Duration::from_millis(50),
         )
         .await
@@ -287,7 +302,8 @@ mod tests {
         let (mut link, dev, mut seen) = fake_device();
         configure(
             &mut link,
-            &["SAVECONFIG".to_string()],
+            &[um980::command("SAVECONFIG")],
+            um980::take_reply,
             Duration::from_secs(2),
         )
         .await
@@ -340,7 +356,8 @@ mod tests {
         let (mut link, dev, mut seen) = fake_device();
         configure(
             &mut link,
-            &["SAVECONFIG".to_string()],
+            &[um980::command("SAVECONFIG")],
+            um980::take_reply,
             Duration::from_secs(2),
         )
         .await
@@ -383,7 +400,8 @@ mod tests {
         let (mut link, dev, mut seen) = fake_device();
         configure(
             &mut link,
-            &["SAVECONFIG".to_string()],
+            &[um980::command("SAVECONFIG")],
+            um980::take_reply,
             Duration::from_secs(2),
         )
         .await
@@ -435,7 +453,8 @@ mod tests {
         let (mut link, dev, mut seen) = fake_device();
         configure(
             &mut link,
-            &["SAVECONFIG".to_string()],
+            &[um980::command("SAVECONFIG")],
+            um980::take_reply,
             Duration::from_secs(2),
         )
         .await
@@ -466,5 +485,68 @@ mod tests {
         assert_eq!(snap.casters[0].frames_dropped, 2);
         assert_eq!(snap.casters[1].frames_dropped, 0);
         task.abort();
+    }
+}
+
+#[cfg(test)]
+mod zed_link_tests {
+    use super::*;
+    use crate::{config::BaseMode, config::ReceiverConfig, config::RtcmConfig, zed};
+
+    /// Faux ZED-F9P : répond à chaque trame UBX par un ACK (ou un NAK), précédé de bruit RTCM.
+    fn ubx_device(nak: bool) -> ReceiverLink {
+        let (app_tx, mut dev_rx) = mpsc::channel::<Vec<u8>>(64);
+        let (dev_tx, app_rx) = mpsc::channel::<Vec<u8>>(64);
+        tokio::spawn(async move {
+            while let Some(_frame) = dev_rx.recv().await {
+                let id = if nak { 0x00 } else { 0x01 };
+                let mut reply = vec![0xD3, 0x00, 0x13, 0x42];
+                reply.extend(zed::frame(0x05, id, &[0x06, 0x8A]));
+                if dev_tx.send(reply).await.is_err() {
+                    break;
+                }
+            }
+        });
+        ReceiverLink {
+            rx: app_rx,
+            tx: app_tx,
+        }
+    }
+
+    fn zed_plan() -> Vec<Command> {
+        let receiver: ReceiverConfig = toml::from_str(
+            "port = \"/dev/ttyACM0\"\nkind = \"zed-f9p\"\nrtcm_port = \"USB\"\nnmea = false\n",
+        )
+        .unwrap();
+        let base = BaseMode::SurveyIn {
+            seconds: 60,
+            horizontal_accuracy_m: 2.0,
+            vertical_accuracy_m: 2.0,
+        };
+        zed::plan(&receiver, &base, &RtcmConfig::default(), false)
+            .unwrap()
+            .0
+    }
+
+    #[tokio::test]
+    async fn zed_configuration_is_acknowledged_after_rtcm_noise() {
+        let mut link = ubx_device(false);
+        let cmds = zed_plan();
+        let leftover = configure(&mut link, &cmds, zed::take_reply, Duration::from_secs(2))
+            .await
+            .unwrap();
+        // Les octets de bruit qui ne font pas partie d'un ACK ne sont pas rendus au flux RTCM.
+        assert!(leftover.is_empty());
+    }
+
+    #[tokio::test]
+    async fn zed_nak_is_reported_as_refusal() {
+        let mut link = ubx_device(true);
+        let cmds = zed_plan();
+        let err = configure(&mut link, &cmds, zed::take_reply, Duration::from_secs(2))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("refusé"), "{err}");
+        assert!(err.to_string().contains("UBX-ACK-NAK"), "{err}");
     }
 }

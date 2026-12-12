@@ -177,6 +177,8 @@ const NMEA_CHOICES = [
   ["GNRMC", "date, heure, vitesse"],
 ];
 const MAX_CASTERS = 3;
+const KIND_OPTIONS = [["um980", "UM980 · Unicore"], ["zed-f9p", "ZED-F9P · u-blox"], ["mosaic-x5", "mosaic-X5 · Septentrio"]];
+const RTCM_PORT_DEFAULT = { "um980": "COM2", "zed-f9p": "USB", "mosaic-x5": "COM2" };
 
 let cfg = null;      // copie de travail de la configuration
 let saved = "";      // dernière version connue sur le disque (JSON)
@@ -288,14 +290,17 @@ function extras(key, items, onRemove, placeholder, onAdd) {
 // ---------- sections ----------
 function receiverSection() {
   const r = cfg.receiver;
-  return section("receiver", "Récepteur UM980",
-    "Port série du récepteur et paramètres de dialogue. Les commandes sont envoyées au démarrage.",
+  return section("receiver", "Récepteur GNSS",
+    "Famille du récepteur, port série et paramètres de dialogue. Les commandes sont envoyées au démarrage.",
     $("div", { class: "grid" },
+      field("receiver.kind", "Modèle de récepteur",
+        seg(KIND_OPTIONS, r.kind, (v) => { r.kind = v; r.rtcm_port = RTCM_PORT_DEFAULT[v]; renderAll(); }),
+        "Chaque famille reçoit ses propres commandes. Le mosaic-X5 ne prend en charge que le survey-in."),
       field("receiver.port", "Port série", textIn(r.port, (v) => { r.port = v; }, { placeholder: "/dev/ttyACM0" }),
         "Préférez le lien stable /dev/serial/by-id/… pour survivre aux changements de numéro USB."),
       field("receiver.baud", "Débit (bauds)", numIn(r.baud, (v) => { r.baud = v; }, 1, 1), "115200 pour le UM980 par défaut."),
-      field("receiver.rtcm_port", "Port de sortie RTCM", textIn(r.rtcm_port, (v) => { r.rtcm_port = v; }, { placeholder: "COM2" }),
-        "Port du UM980 qui émet le RTCM. À confirmer selon le câblage."),
+      field("receiver.rtcm_port", "Port de sortie RTCM", textIn(r.rtcm_port, (v) => { r.rtcm_port = v; }, { placeholder: RTCM_PORT_DEFAULT[r.kind] || "COM2" }),
+        "Port du récepteur qui émet le RTCM : COM2 (UM980, mosaic-X5), USB ou UART1 (ZED-F9P)."),
       field("receiver.receiver_model", "Modèle du récepteur", textIn(r.receiver_model, (v) => { r.receiver_model = v; }, { placeholder: "UM980" }),
         "Renseigné dans les informations de station."),
       field("receiver.antenna_model", "Type d'antenne", textIn(r.antenna_model, (v) => { r.antenna_model = v; }, { placeholder: "TRM59800.00 NONE" }),
@@ -492,6 +497,10 @@ function validate(c) {
   if (!r.port.trim()) e["receiver.port"] = "Indiquez le port série.";
   if (!(Number.isInteger(r.baud) && r.baud > 0)) e["receiver.baud"] = "Entier positif requis.";
   if (!/^[A-Za-z0-9]+$/.test(r.rtcm_port)) e["receiver.rtcm_port"] = "Lettres et chiffres uniquement, ex. COM2.";
+  const rport = r.rtcm_port.toUpperCase();
+  if (r.kind === "zed-f9p" && !["USB", "UART1"].includes(rport)) e["receiver.rtcm_port"] = "USB ou UART1 pour le ZED-F9P.";
+  if (r.kind === "mosaic-x5" && !/^(COM[1-4]|USB1)$/.test(rport)) e["receiver.rtcm_port"] = "COM1 à COM4 ou USB1 pour le mosaic-X5.";
+  if (r.kind === "mosaic-x5" && c.base.mode === "fixed") e["base.mode"] = "Le mosaic-X5 ne prend en charge que le survey-in.";
   if (!(Number.isInteger(r.command_timeout_ms) && r.command_timeout_ms > 0)) e["receiver.command_timeout_ms"] = "Entier positif, en millisecondes.";
   if (r.nmea && r.nmea_messages.length === 0) e.nmea = "Choisissez au moins une phrase, ou désactivez la réception.";
   const bad = r.nmea_messages.find((m) => !/^[A-Z]{5}$/.test(m));

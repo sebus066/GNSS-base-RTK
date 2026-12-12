@@ -3,9 +3,11 @@
 
 pub mod bits;
 pub mod config;
+pub mod driver;
 pub mod ephemeris;
 pub mod gnss;
 pub mod gnss_time;
+pub mod mosaic;
 pub mod msm;
 pub mod nmea;
 pub mod ntrip;
@@ -18,3 +20,4 @@ pub mod simulate;
 pub mod status;
 pub mod um980;
 pub mod web;
+pub mod zed;

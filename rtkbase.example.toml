@@ -28,6 +28,12 @@ vertical_accuracy_m = 2.5
 messages = [1005, 1033, 1077, 1087, 1097, 1127]   # 1005, 1033, MSM7 GPS/GLONASS/Galileo/BeiDou
 period_s = 1
 
+[station]                    # identité de la station (en-tête RINEX)
+name = "BASE"                # 1 à 9 caractères alphanumériques
+# latitude = 48.853012       # position de référence : latitude, longitude et hauteur ensemble
+# longitude = 2.349014
+# height_m = 35.0
+
 [status]                     # page d'état HTTP (optionnelle, lecture seule)
 listen = "0.0.0.0:8080"
 password = "change-me-admin"   # mot de passe de /config (vide = désactivé)

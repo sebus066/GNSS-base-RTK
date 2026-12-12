@@ -128,6 +128,7 @@
   <nav class="side" aria-label="Sections">
     <a href="#receiver">Récepteur</a>
     <a href="#base">Station de base</a>
+    <a href="#station">Station</a>
     <a href="#rtcm">Messages RTCM</a>
     <a href="#satellites">Réception satellites</a>
     <a href="#casters">Casters NTRIP</a>
@@ -329,6 +330,29 @@ function baseSection() {
     $("div", { style: "margin-top:18px" }, body));
 }
 
+function stationSection() {
+  const st = cfg.station;
+  const hasPos = st.latitude !== null && st.latitude !== undefined;
+  const setPos = (on) => {
+    st.latitude = on ? 48.853 : null;
+    st.longitude = on ? 2.35 : null;
+    st.height_m = on ? 35 : null;
+    renderAll();
+  };
+  return section("station", "Station",
+    "Nom du marqueur et position de référence, reportés dans l'en-tête des fichiers RINEX.",
+    $("div", { class: "grid" },
+      field("station.name", "Nom de la station", textIn(st.name, (v) => { st.name = v; }, { placeholder: "BASE" }),
+        "1 à 9 lettres ou chiffres. Les 4 premiers servent de code de marqueur RINEX.")),
+    $("div", { style: "margin-top:18px" }, switchRow("Position de référence connue",
+      "Position exacte de l'antenne, saisie à la main. Pour une base en position fixe, reprenez la même position.",
+      hasPos, setPos)),
+    hasPos ? $("div", { class: "grid", style: "margin-top:16px" },
+      field("station.latitude", "Latitude (°)", numIn(st.latitude, (v) => { st.latitude = v; }, 0.000001)),
+      field("station.longitude", "Longitude (°)", numIn(st.longitude, (v) => { st.longitude = v; }, 0.000001)),
+      field("station.height_m", "Hauteur ellipsoïdale (m)", numIn(st.height_m, (v) => { st.height_m = v; }, 0.001))) : null);
+}
+
 function rtcmSection() {
   const m = cfg.rtcm.messages;
   const known = new Set(RTCM_GROUPS.flatMap((g) => g.items.map(([n]) => n)));
@@ -468,6 +492,17 @@ function validate(c) {
     if (!Number.isFinite(b.height_m)) e["base.height"] = "Valeur numérique requise.";
   }
 
+  const st = c.station;
+  if (!/^[A-Za-z0-9]{1,9}$/.test(st.name)) e["station.name"] = "1 à 9 lettres ou chiffres, sans espace.";
+  const refs = [st.latitude, st.longitude, st.height_m];
+  const filled = refs.filter((v) => v !== null && v !== undefined).length;
+  if (filled !== 0 && filled !== 3) e["station.latitude"] = "Renseignez latitude, longitude et hauteur ensemble.";
+  else if (filled === 3) {
+    if (!(st.latitude >= -90 && st.latitude <= 90)) e["station.latitude"] = "Entre -90 et 90.";
+    if (!(st.longitude >= -180 && st.longitude <= 180)) e["station.longitude"] = "Entre -180 et 180.";
+    if (!Number.isFinite(st.height_m)) e["station.height_m"] = "Valeur numérique requise.";
+  }
+
   if (c.rtcm.messages.length === 0) e["rtcm.messages"] = "Choisissez au moins un message.";
   const wrong = c.rtcm.messages.find((n) => !(Number.isInteger(n) && n >= 1000 && n <= 1299));
   if (wrong !== undefined) e["rtcm.messages"] = `Numéro ${wrong} hors de la plage 1000-1299.`;
@@ -517,7 +552,7 @@ function refresh() {
 function renderAll() {
   main.replaceChildren(
     $("div", { id: "global", class: "notice error", hidden: true }),
-    receiverSection(), baseSection(), rtcmSection(), satellitesSection(), castersSection(), statusSection(),
+    receiverSection(), baseSection(), stationSection(), rtcmSection(), satellitesSection(), castersSection(), statusSection(),
     $("p", { class: "fine", text: "À l'enregistrement, le fichier TOML est réécrit : les commentaires du fichier d'origine ne sont pas conservés." }));
   refresh();
 }

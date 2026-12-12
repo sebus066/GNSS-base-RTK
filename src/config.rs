@@ -17,6 +17,37 @@ pub struct Config {
     /// Page d'état HTTP (optionnelle) : absente = pas de serveur web.
     #[serde(default)]
     pub status: Option<StatusConfig>,
+    /// Identité de la station (nom du marqueur, position de référence).
+    #[serde(default)]
+    pub station: StationConfig,
+}
+
+/// Nom et position de référence de la station, pour les fichiers RINEX.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct StationConfig {
+    /// Nom du marqueur (4 caractères usuels, 9 au maximum), ex. `BASE`.
+    #[serde(default = "default_station_name")]
+    pub name: String,
+    /// Position de référence connue, en degrés décimaux. Optionnelle.
+    #[serde(default)]
+    pub latitude: Option<f64>,
+    #[serde(default)]
+    pub longitude: Option<f64>,
+    /// Hauteur ellipsoïdale de l'antenne, en mètres.
+    #[serde(default)]
+    pub height_m: Option<f64>,
+}
+
+impl Default for StationConfig {
+    fn default() -> Self {
+        Self {
+            name: default_station_name(),
+            latitude: None,
+            longitude: None,
+            height_m: None,
+        }
+    }
 }
 
 /// Nombre maximal de casters diffusés en parallèle.
@@ -216,6 +247,26 @@ impl Config {
             }
         }
 
+        let st = &self.station;
+        if st.name.is_empty()
+            || st.name.len() > 9
+            || !st.name.chars().all(|c| c.is_ascii_alphanumeric())
+        {
+            bail!("station.name : 1 à 9 lettres ou chiffres (ex. BASE)");
+        }
+        let position = [st.latitude, st.longitude, st.height_m];
+        match position.iter().filter(|v| v.is_some()).count() {
+            0 | 3 => {}
+            _ => bail!("station : la position de référence exige latitude, longitude et hauteur"),
+        }
+        if let (Some(lat), Some(lon), Some(h)) = (st.latitude, st.longitude, st.height_m) {
+            if !(lat.is_finite() && (-90.0..=90.0).contains(&lat))
+                || !(lon.is_finite() && (-180.0..=180.0).contains(&lon))
+                || !h.is_finite()
+            {
+                bail!("station : position de référence hors limites");
+            }
+        }
         if self.receiver.receiver_model.len() > 64 || self.receiver.antenna_model.len() > 64 {
             bail!("receiver : le modèle du récepteur et l'antenne ne doivent pas dépasser 64 caractères");
         }
@@ -284,6 +335,9 @@ fn default_ntrip_port() -> u16 {
 }
 fn default_listen() -> String {
     "0.0.0.0:8080".to_string()
+}
+fn default_station_name() -> String {
+    "BASE".to_string()
 }
 fn default_nmea_messages() -> Vec<String> {
     ["GNGGA", "GPGSV", "GLGSV", "GAGSV", "GBGSV"]
@@ -390,6 +444,26 @@ password = "secret"
         assert_eq!(again.ntrip.len(), 2);
         assert_eq!(again.ntrip[1].protocol, NtripVersion::V2);
         assert_eq!(again.status.unwrap().password, "pw");
+    }
+
+    #[test]
+    fn station_name_and_reference_position() {
+        let cfg = Config::parse(MINIMAL).unwrap();
+        assert_eq!(cfg.station.name, "BASE");
+        assert_eq!(cfg.station.latitude, None);
+        let text = format!(
+            "{MINIMAL}\n[station]\nname = \"ABC1\"\nlatitude = 48.85\nlongitude = 2.35\nheight_m = 35.0\n"
+        );
+        let cfg = Config::parse(&text).unwrap();
+        assert_eq!(cfg.station.name, "ABC1");
+        assert_eq!(cfg.station.height_m, Some(35.0));
+        let long = format!("{MINIMAL}\n[station]\nname = \"TROPLONGNAME\"\n");
+        assert!(Config::parse(&long).is_err());
+        let partial = format!("{MINIMAL}\n[station]\nlatitude = 48.85\n");
+        assert!(Config::parse(&partial)
+            .unwrap_err()
+            .to_string()
+            .contains("exige"));
     }
 
     #[test]

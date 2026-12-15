@@ -7,6 +7,7 @@ pub mod driver;
 pub mod ephemeris;
 pub mod gnss;
 pub mod gnss_time;
+pub mod lg290p;
 pub mod mosaic;
 pub mod msm;
 pub mod nmea;

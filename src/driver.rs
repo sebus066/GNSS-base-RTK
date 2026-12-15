@@ -4,7 +4,7 @@ use anyhow::Result;
 
 use crate::config::{Config, ReceiverKind};
 use crate::receiver::{Command, ReplyParser};
-use crate::{mosaic, um980, zed};
+use crate::{lg290p, mosaic, um980, zed};
 
 /// Ce qu'il faut envoyer au récepteur au démarrage.
 pub struct Plan {
@@ -54,6 +54,16 @@ pub fn plan(cfg: &Config, rinex_enabled: bool) -> Result<Plan> {
                 warnings,
             })
         }
+        ReceiverKind::Lg290p => {
+            let (configuration, nmea, warnings) =
+                lg290p::plan(r, &cfg.base, &cfg.rtcm, rinex_enabled)?;
+            Ok(Plan {
+                configuration,
+                nmea,
+                reply: lg290p::take_reply,
+                warnings,
+            })
+        }
     }
 }
 
@@ -88,6 +98,16 @@ mod tests {
     fn mosaic_sends_text_commands() {
         let p = plan(&config("mosaic-x5", "COM2"), false).unwrap();
         assert!(p.configuration[0].frame.starts_with(b"setDataInOut"));
+    }
+
+    #[test]
+    fn lg290p_sends_pqtm_commands_and_restarts() {
+        let p = plan(&config("lg290p", "UART1"), false).unwrap();
+        assert_eq!(
+            p.configuration[0].frame,
+            b"$PQTMCFGRCVRMODE,W,2*29\r\n".to_vec()
+        );
+        assert_eq!(p.configuration.last().unwrap().name, "pqtmver");
     }
 
     #[test]

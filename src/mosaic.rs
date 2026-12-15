@@ -97,6 +97,7 @@ fn text_command(text: &str) -> Command {
         name,
         frame: format!("{text}\r\n").into_bytes(),
         label: text.to_string(),
+        timeout: None,
     }
 }
 

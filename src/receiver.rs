@@ -31,6 +31,8 @@ pub struct Command {
     pub frame: Vec<u8>,
     /// Texte lisible pour les traces et les erreurs.
     pub label: String,
+    /// Délai d'acquittement propre à cette commande (ex. redémarrage), sinon le délai commun.
+    pub timeout: Option<Duration>,
 }
 
 /// Lit le prochain acquittement du tampon : (nom de la commande acquittée, résultat).
@@ -50,7 +52,7 @@ pub async fn configure(
             .send(cmd.frame.clone())
             .await
             .map_err(|_| anyhow!("port série fermé"))?;
-        let deadline = Instant::now() + ack_timeout;
+        let deadline = Instant::now() + cmd.timeout.unwrap_or(ack_timeout);
 
         let ack = loop {
             if let Some((got, ack)) = reply(&mut buf) {

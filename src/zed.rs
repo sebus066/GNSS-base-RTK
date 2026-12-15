@@ -261,6 +261,7 @@ fn valset_command(label: &str, layers: u8, items: &[(u32, i64)]) -> Command {
         name: "UBX-CFG-VALSET".to_string(),
         frame: valset(layers, items),
         label: format!("UBX CFG-VALSET ({label})"),
+        timeout: None,
     }
 }
 

@@ -49,7 +49,7 @@ Captures en [mode simulation](#simulation) : satellites, position et casters son
 
 ## Fonctionnalités
 
-- Trois familles de récepteurs : Unicore UM980, u-blox ZED-F9P, Septentrio mosaic-X5
+- Quatre familles de récepteurs : Unicore UM980, u-blox ZED-F9P, Septentrio mosaic-X5, Quectel LG290P
   (voir [Récepteurs compatibles](#récepteurs-compatibles)).
 - Survey-in ou position fixe, messages RTCM MSM7 (GPS, GLONASS, Galileo, BeiDou) et 1005.
 - Jusqu'à 3 casters en parallèle, chacun avec sa file et ses compteurs ; un caster lent ne retarde
@@ -71,6 +71,7 @@ le RINEX sont communs ; seules les commandes envoyées au démarrage changent.
 |---|---|---|---|
 | `um980` (défaut) | `COM2` | commandes texte `MODE BASE`, `RTCMxxxx`, `SAVECONFIG`, NMEA | syntaxe **à confirmer** sur le manuel Unicore |
 | `zed-f9p` | `USB` ou `UART1` | trames binaires UBX-CFG-VALSET (survey-in, position fixe, RTCM, NMEA, sauvegarde) | clés et identifiants **vérifiés** dans le manuel d'interface u-blox ; une trame de la note « Moving base » est reproduite octet pour octet dans les tests |
+| `lg290p` | ignoré (port de connexion) | commandes `$PQTMCFGRCVRMODE`, `$PQTMCFGSVIN`, `$PQTMCFGRTCM`, `$PQTMCFGMSGRATE`, `$PQTMSAVEPAR` puis redémarrage `$PQTMSRR` | syntaxe et sommes de contrôle **vérifiées** sur les exemples de la spécification Quectel V1.2 ; réponses à confirmer sur la carte |
 | `mosaic-x5` | `COM2` (ou COM1 à COM4, USB1) | commandes CLI `setDataInOut`, `setNMEAOutput`, `setPVTMode, Static` | sous-ensemble d'une configuration publiée (FW 4.15) ; **format des réponses `$R:` à confirmer** |
 
 Limites connues (signalées dans les journaux au démarrage) :
@@ -81,6 +82,11 @@ Limites connues (signalées dans les journaux au démarrage) :
 - **mosaic-X5** : survey-in en mode automatique seulement, position fixe refusée, messages RTCM non
   réglables (le récepteur envoie ses messages par défaut), pas de sauvegarde pour l'instant.
 - **UM980** : comportement inchangé.
+- **LG290P** : débit d'usine 460800 bauds (`baud = 460800`). Le module redémarre à chaque
+  configuration (passage en mode base obligatoire) ; l'attente de `$PQTMVER` dure 15 s au plus.
+  Survey-in limité à 86400 s, avec une seule limite de précision 3D (racine de la somme des carrés
+  des précisions horizontale et verticale). Position fixe envoyée en ECEF. Un seul type MSM à la
+  fois (MSM7 par défaut), même période pour tous les MSM. `save_config = false` est ignoré.
 
 Un récepteur non listé n'est pas pris en charge. Un pilote dédié se construit à partir de
 `src/zed.rs` ou `src/mosaic.rs`.
@@ -221,6 +227,9 @@ Rien n'a encore été testé sur matériel. Points à confirmer sur la carte :
 - **ZED-F9P** : sortie RTCM sur le port choisi, acquittements UBX, sauvegarde après redémarrage.
 - **mosaic-X5** : format des réponses `$R:` et `$R?`, acceptation de `setDataInOut, COM2, , RTCMv3+NMEA`,
   messages RTCM réellement émis.
+- **LG290P** : réponses `$PQTM…,OK`, annonce `$PQTMVER` après `$PQTMSRR`, unité de `CFG_CNT`
+  (supposée en secondes, une époque par seconde en mode base), réglages appliqués au port USB-C
+  des cartes EM-290PD1.
 - **Casters** : seuls des faux casters locaux ont été utilisés. Chaque caster (RTKcast en v1 ou v2)
   doit être essayé avant usage.
 - **RINEX** : bits des éphémérides et identifiants des signaux MSM écrits de mémoire, à confronter à

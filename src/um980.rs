@@ -95,6 +95,7 @@ pub fn command(text: &str) -> crate::receiver::Command {
         name: command_name(text),
         frame: frame(text),
         label: text.to_string(),
+        timeout: None,
     }
 }
 

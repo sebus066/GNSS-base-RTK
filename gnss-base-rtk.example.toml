@@ -1,7 +1,8 @@
 # Copier en gnss-base-rtk.toml et adapter. gnss-base-rtk.toml contient le mot de passe : ne pas le versionner.
 
 [receiver]
-# Famille du récepteur : "um980" (Unicore), "zed-f9p" (u-blox) ou "mosaic-x5" (Septentrio).
+# Famille du récepteur : "um980" (Unicore), "zed-f9p" (u-blox), "mosaic-x5" (Septentrio)
+# ou "lg290p" (Quectel). lg290p : baud = 460800, rtcm_port ignoré.
 # zed-f9p : rtcm_port = "USB" ou "UART1". mosaic-x5 : rtcm_port = "COM2" (ou COM1..COM4, USB1),
 # survey-in uniquement. Voir le README pour ce qui est vérifié sur chaque famille.
 kind = "um980"

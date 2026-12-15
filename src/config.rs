@@ -118,13 +118,16 @@ pub enum ReceiverKind {
     /// Septentrio mosaic-X5 : commandes texte CLI (sous-ensemble, voir README).
     #[serde(rename = "mosaic-x5")]
     MosaicX5,
+    /// Quectel LG290P : commandes texte `$PQTM…` (voir README).
+    #[serde(rename = "lg290p")]
+    Lg290p,
 }
 
 /// Port série du récepteur.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReceiverConfig {
-    /// Famille du récepteur : `um980`, `zed-f9p` ou `mosaic-x5`.
+    /// Famille du récepteur : `um980`, `zed-f9p`, `mosaic-x5` ou `lg290p`.
     #[serde(default)]
     pub kind: ReceiverKind,
     /// Port série, typiquement `/dev/ttyACM0`.
@@ -268,6 +271,13 @@ impl Config {
                         "receiver.rtcm_port doit être USB ou UART1 pour zed-f9p (valeur : {})",
                         r.rtcm_port
                     );
+                }
+            }
+            ReceiverKind::Lg290p => {
+                if let BaseMode::SurveyIn { seconds, .. } = self.base {
+                    if seconds > 86_400 {
+                        bail!("base.seconds doit être ≤ 86400 pour lg290p");
+                    }
                 }
             }
             ReceiverKind::MosaicX5 => {

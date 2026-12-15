@@ -177,8 +177,8 @@ const NMEA_CHOICES = [
   ["GNRMC", "date, heure, vitesse"],
 ];
 const MAX_CASTERS = 3;
-const KIND_OPTIONS = [["um980", "UM980 · Unicore"], ["zed-f9p", "ZED-F9P · u-blox"], ["mosaic-x5", "mosaic-X5 · Septentrio"]];
-const RTCM_PORT_DEFAULT = { "um980": "COM2", "zed-f9p": "USB", "mosaic-x5": "COM2" };
+const KIND_OPTIONS = [["um980", "UM980 · Unicore"], ["zed-f9p", "ZED-F9P · u-blox"], ["mosaic-x5", "mosaic-X5 · Septentrio"], ["lg290p", "LG290P · Quectel"]];
+const RTCM_PORT_DEFAULT = { "um980": "COM2", "zed-f9p": "USB", "mosaic-x5": "COM2", "lg290p": "UART1" };
 
 let cfg = null;      // copie de travail de la configuration
 let saved = "";      // dernière version connue sur le disque (JSON)
@@ -294,13 +294,13 @@ function receiverSection() {
     "Famille du récepteur, port série et paramètres de dialogue. Les commandes sont envoyées au démarrage.",
     $("div", { class: "grid" },
       field("receiver.kind", "Modèle de récepteur",
-        seg(KIND_OPTIONS, r.kind, (v) => { r.kind = v; r.rtcm_port = RTCM_PORT_DEFAULT[v]; renderAll(); }),
-        "Chaque famille reçoit ses propres commandes. Le mosaic-X5 ne prend en charge que le survey-in."),
+        seg(KIND_OPTIONS, r.kind, (v) => { r.kind = v; r.rtcm_port = RTCM_PORT_DEFAULT[v]; if (v === "lg290p") r.baud = 460800; renderAll(); }),
+        "Chaque famille reçoit ses propres commandes. Le mosaic-X5 ne prend en charge que le survey-in. Le LG290P redémarre à chaque configuration."),
       field("receiver.port", "Port série", textIn(r.port, (v) => { r.port = v; }, { placeholder: "/dev/ttyACM0" }),
         "Préférez le lien stable /dev/serial/by-id/… pour survivre aux changements de numéro USB."),
-      field("receiver.baud", "Débit (bauds)", numIn(r.baud, (v) => { r.baud = v; }, 1, 1), "115200 pour le UM980 par défaut."),
+      field("receiver.baud", "Débit (bauds)", numIn(r.baud, (v) => { r.baud = v; }, 1, 1), "115200 pour le UM980, 460800 pour le LG290P par défaut."),
       field("receiver.rtcm_port", "Port de sortie RTCM", textIn(r.rtcm_port, (v) => { r.rtcm_port = v; }, { placeholder: RTCM_PORT_DEFAULT[r.kind] || "COM2" }),
-        "Port du récepteur qui émet le RTCM : COM2 (UM980, mosaic-X5), USB ou UART1 (ZED-F9P)."),
+        "Port du récepteur qui émet le RTCM : COM2 (UM980, mosaic-X5), USB ou UART1 (ZED-F9P). Ignoré pour le LG290P (port de connexion)."),
       field("receiver.receiver_model", "Modèle du récepteur", textIn(r.receiver_model, (v) => { r.receiver_model = v; }, { placeholder: "UM980" }),
         "Renseigné dans les informations de station."),
       field("receiver.antenna_model", "Type d'antenne", textIn(r.antenna_model, (v) => { r.antenna_model = v; }, { placeholder: "TRM59800.00 NONE" }),

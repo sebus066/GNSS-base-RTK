@@ -50,7 +50,7 @@ password = "change-me-admin"   # mot de passe de /config (vide = désactivé)
 
 # Un bloc [[ntrip]] par caster : de 1 à 3. Le même RTCM part vers chacun.
 [[ntrip]]
-host = "192.168.1.4"         # RTKcast
+host = "192.0.2.10"         # RTKcast
 port = 2102
 mountpoint = "BASE"
 password = "change-me"       # mot de passe de la source (base)

@@ -195,7 +195,7 @@ impl Default for RtcmConfig {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NtripConfig {
-    /// Adresse du caster (ex. RTKcast 192.168.1.4).
+    /// Adresse du caster (ex. RTKcast 192.0.2.10).
     pub host: String,
     #[serde(default = "default_ntrip_port")]
     pub port: u16,
@@ -457,7 +457,7 @@ horizontal_accuracy_m = 2.0
 vertical_accuracy_m = 2.5
 
 [[ntrip]]
-host = "192.168.1.4"
+host = "192.0.2.10"
 mountpoint = "BASE"
 password = "secret"
 "#;

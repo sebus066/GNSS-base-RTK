@@ -335,13 +335,13 @@ vertical_accuracy_m = 2.5
 password = "pw"
 
 [[ntrip]]
-host = "192.168.1.4"
+host = "192.0.2.10"
 mountpoint = "BASE"
 password = "secret"
 "#;
 
     fn status() -> Status {
-        let s = Status::new(&[("192.168.1.4:2102".to_string(), "BASE".to_string())]);
+        let s = Status::new(&[("192.0.2.10:2102".to_string(), "BASE".to_string())]);
         s.casters[0].frames_sent.fetch_add(3, Ordering::Relaxed);
         s.count_message(Some(1005));
         s
@@ -427,7 +427,7 @@ password = "secret"
         let resp = route(&req("GET", "/api/config", Some(&basic("pw")), ""), &s, &c);
         assert_eq!(resp.line, "200 OK");
         assert_eq!(resp.content_type, JSON);
-        assert!(body_text(&resp).contains("\"host\":\"192.168.1.4\""));
+        assert!(body_text(&resp).contains("\"host\":\"192.0.2.10\""));
     }
 
     #[test]

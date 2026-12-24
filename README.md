@@ -99,7 +99,7 @@ sudo ./install.sh --binary ./gnss-base-rtk-aarch64 --config ./gnss-base-rtk.toml
 ```
 
 Le script installe le binaire, la configuration (droits 600), le service et le dossier RINEX.
-Sans `--binary`, il télécharge la release (`gh` requis, dépôt privé).
+Sans `--binary`, il télécharge la release avec GitHub CLI (`gh` installé et connecté).
 
 **3. Manuellement** : copier `gnss-base-rtk-aarch64` (ou `armv7`) et une configuration sur le Pi,
 puis lancer `./gnss-base-rtk gnss-base-rtk.toml`.
@@ -241,4 +241,4 @@ Rien n'a encore été testé sur matériel. Points à confirmer sur la carte :
 Le code est écrit à partir des documentations publiques d'Unicore, u-blox, Septentrio et du
 protocole NTRIP. Aucun code de RTKBase ni de RTKcast n'a été copié.
 
-Licence : à définir.
+Double licence, au choix : [MIT](LICENSE-MIT) ou [Apache 2.0](LICENSE-APACHE).

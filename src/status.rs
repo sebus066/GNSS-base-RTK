@@ -274,7 +274,7 @@ mod tests {
 
     fn status() -> Status {
         Status::new(&[
-            ("192.168.1.4:2102".to_string(), "BASE".to_string()),
+            ("192.0.2.10:2102".to_string(), "BASE".to_string()),
             ("10.0.0.2:2101".to_string(), "ALT".to_string()),
         ])
     }
@@ -313,7 +313,7 @@ mod tests {
         s.casters[1].connected.store(true, Ordering::Relaxed);
         let snap = s.snapshot();
         assert_eq!(snap.casters.len(), 2);
-        assert_eq!(snap.casters[0].caster, "192.168.1.4:2102");
+        assert_eq!(snap.casters[0].caster, "192.0.2.10:2102");
         assert_eq!(snap.casters[0].frames_sent, 7);
         assert!(!snap.casters[0].connected);
         assert_eq!(snap.casters[1].mountpoint, "ALT");

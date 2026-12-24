@@ -439,7 +439,7 @@ function castersSection() {
         $("h3", {}, "Caster " + (i + 1), $("span", { class: "pill", text: c.protocol === "v2" ? "NTRIP v2 · POST" : "NTRIP v1 · SOURCE" })),
         btn("Retirer", () => remove(i), "small danger")),
       $("div", { class: "grid" },
-        field(`c${i}.host`, "Adresse du caster", textIn(c.host, (v) => { c.host = v; }, { placeholder: "192.168.1.4" })),
+        field(`c${i}.host`, "Adresse du caster", textIn(c.host, (v) => { c.host = v; }, { placeholder: "192.0.2.10" })),
         field(`c${i}.port`, "Port", numIn(c.port, (v) => { c.port = v; }, 1, 1)),
         field(`c${i}.mount`, "Point de montage", textIn(c.mountpoint, (v) => { c.mountpoint = v; }, { placeholder: "BASE" })),
         field(`c${i}.password`, "Mot de passe de la base", passwordIn(c.password, (v) => { c.password = v; }))),

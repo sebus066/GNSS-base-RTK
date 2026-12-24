@@ -236,6 +236,14 @@ Rien n'a encore été testé sur matériel. Points à confirmer sur la carte :
 - Réglage du modèle de récepteur et du type d'antenne dans le récepteur : enregistrés dans la
   configuration, pas encore envoyés au récepteur.
 
+## Fait partie de RTK Terrain
+
+GNSS-base-RTK est la station de base d'un ensemble plus large, **[RTK Terrain](https://github.com/sebus066/rtk-terrain)** :
+
+- **GNSS-base-RTK** (ce dépôt) : la station de base, qui produit les corrections RTCM.
+- **[RTKcast](https://github.com/sebus066/rtkcast)** : le caster NTRIP, qui les relaie aux rovers.
+- **[RTK Terrain](https://github.com/sebus066/rtk-terrain)** : l'application de levé au centimètre, côté rover.
+
 ## Crédits et licence
 
 Le code est écrit à partir des documentations publiques d'Unicore, u-blox, Septentrio et du
